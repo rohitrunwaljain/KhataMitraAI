@@ -1,0 +1,137 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 94%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 94%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 173 58% 39%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 199 89% 48%;
+    --navy: 210 55% 11%;
+    --navy-light: 213 40% 22%;
+    --navy-dark: 210 55% 8%;
+    --teal: 173 58% 39%;
+    --orange: 28 88% 56%;
+    --chart-1: 199 89% 48%;
+    --chart-2: 173 58% 39%;
+    --chart-3: 28 88% 56%;
+    --chart-4: 142 71% 45%;
+    --chart-5: 0 72% 51%;
+    --radius: 0.75rem;
+  }
+  .dark {
+    --background: 222 47% 8%;
+    --foreground: 210 40% 96%;
+    --card: 222 47% 11%;
+    --card-foreground: 210 40% 96%;
+    --popover: 222 47% 11%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 33% 18%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 18%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 173 58% 39%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 33% 22%;
+    --input: 217 33% 22%;
+    --ring: 199 89% 48%;
+    --navy: 222 47% 14%;
+    --navy-light: 217 33% 22%;
+    --chart-1: 199 89% 48%;
+    --chart-2: 173 58% 39%;
+    --chart-3: 28 88% 56%;
+    --chart-4: 142 71% 45%;
+    --chart-5: 0 72% 51%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@layer utilities {
+  .text-navy {
+    color: hsl(var(--navy));
+  }
+  .text-navy-light {
+    color: hsl(var(--navy-light));
+  }
+  .bg-navy {
+    background-color: hsl(var(--navy));
+  }
+  .bg-navy-light {
+    background-color: hsl(var(--navy-light));
+  }
+  .bg-navy-dark {
+    background-color: hsl(var(--navy-dark));
+  }
+  .text-teal {
+    color: hsl(var(--teal));
+  }
+  .bg-teal {
+    background-color: hsl(var(--teal));
+  }
+  .text-orange {
+    color: hsl(var(--orange));
+  }
+  .bg-orange {
+    background-color: hsl(var(--orange));
+  }
+  .border-navy {
+    border-color: hsl(var(--navy));
+  }
+  .border-teal {
+    border-color: hsl(var(--teal));
+  }
+
+  .gradient-navy {
+    background: linear-gradient(135deg, hsl(210 55% 11%) 0%, hsl(213 40% 22%) 100%);
+  }
+  .gradient-navy-deep {
+    background: linear-gradient(180deg, hsl(210 55% 11%) 0%, hsl(210 55% 8%) 100%);
+  }
+  .gradient-teal {
+    background: linear-gradient(135deg, hsl(173 58% 39%) 0%, hsl(199 89% 48%) 100%);
+  }
+  .gradient-mesh {
+    background:
+      radial-gradient(at 0% 0%, hsl(199 89% 48% / 0.08) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, hsl(173 58% 39% / 0.06) 0px, transparent 50%),
+      radial-gradient(at 100% 100%, hsl(28 88% 56% / 0.05) 0px, transparent 50%),
+      radial-gradient(at 0% 100%, hsl(222 47% 11% / 0.04) 0px, transparent 50%);
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}

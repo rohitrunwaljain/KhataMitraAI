@@ -1,0 +1,70 @@
+export type TransactionType =
+  | 'sale'
+  | 'purchase'
+  | 'expense'
+  | 'receipt'
+  | 'supplier_payment'
+  | 'udhaar_given'
+  | 'udhaar_repaid';
+
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'cheque' | 'credit' | 'other';
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  description: string;
+  partyName?: string;
+  paymentMethod?: PaymentMethod;
+  category?: string;
+  date: string;
+  createdAt: number;
+}
+
+export interface Party {
+  id: string;
+  name: string;
+  balance: number;
+  createdAt: number;
+}
+
+export interface AppSettings {
+  shopName: string;
+  merchantName: string;
+  language: 'hi' | 'en' | 'mr';
+  voiceEnabled: boolean;
+  voiceRate: number;
+  voicePitch: number;
+  voiceVolume: number;
+  voiceId?: string;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  shopName: 'Meri Dukaan',
+  merchantName: '',
+  language: 'hi',
+  voiceEnabled: true,
+  voiceRate: 0.9,
+  voicePitch: 1.0,
+  voiceVolume: 1.0,
+};
+
+export const TRANSACTION_TYPE_LABELS: Record<TransactionType, { hi: string; en: string; abbr: string }> = {
+  sale: { hi: 'बिक्री', en: 'Sale', abbr: 'Sale' },
+  purchase: { hi: 'खरीद', en: 'Purchase', abbr: 'Purch' },
+  expense: { hi: 'खर्च', en: 'Expense', abbr: 'Exp' },
+  receipt: { hi: 'रसीद', en: 'Receipt', abbr: 'Rec' },
+  supplier_payment: { hi: 'सप्लायर भुगतान', en: 'Supplier Payment', abbr: 'Pay' },
+  udhaar_given: { hi: 'उधार दिया', en: 'Udhaar Given', abbr: 'Udhaar' },
+  udhaar_repaid: { hi: 'उधार वापस', en: 'Udhaar Repaid', abbr: 'Repaid' },
+};
+
+export const TRANSACTION_TYPE_ICONS: Record<TransactionType, string> = {
+  sale: 'ShoppingCart',
+  purchase: 'PackageCheck',
+  expense: 'Wallet',
+  receipt: 'Receipt',
+  supplier_payment: 'Truck',
+  udhaar_given: 'HandCoins',
+  udhaar_repaid: 'CircleDollarSign',
+};

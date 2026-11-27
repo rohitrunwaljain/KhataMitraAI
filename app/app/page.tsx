@@ -1,0 +1,146 @@
+'use client';
+
+import { useCallback, useMemo } from 'react';
+import { Sparkles, ArrowLeft, Mic } from 'lucide-react';
+import Link from 'next/link';
+import { Logo } from '@/components/logo';
+import { useTransactions, useSettings } from '@/hooks/use-transactions';
+import { useVoice } from '@/hooks/use-voice';
+import { VoiceAssistant } from '@/components/voice-assistant';
+import { DashboardCards } from '@/components/dashboard-cards';
+import { TransactionList } from '@/components/transaction-list';
+import { SalesChart } from '@/components/sales-chart';
+import { ManualEntry } from '@/components/manual-entry';
+import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noOutstanding } from '@/lib/i18n/responses';
+import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar } from '@/lib/calculations';
+
+export default function AppPage() {
+  const { transactions, loading, stats, saveTransaction } = useTransactions();
+  const { settings } = useSettings();
+
+  const getQueryResult = useCallback(
+    async (query: { type: string; partyName?: string }): Promise<{ text: string; speech: string }> => {
+      switch (query.type) {
+        case 'today_summary': {
+          const s = calculateDashboardStats(transactions);
+          return todaySummary({
+            sales: s.todaySales,
+            purchases: s.todayPurchases,
+            expenses: s.todayExpenses,
+            receipts: s.todayReceipts,
+            supplierPayments: s.todaySupplierPayments,
+            totalUdhaar: s.totalUdhaarOutstanding,
+          });
+        }
+        case 'today_sales': {
+          const s = calculateDashboardStats(transactions);
+          return todaySales(s.todaySales);
+        }
+        case 'today_expenses': {
+          const s = calculateDashboardStats(transactions);
+          return todayExpenses(s.todayExpenses);
+        }
+        case 'party_balance': {
+          if (query.partyName) {
+            const balance = calculatePartyBalance(transactions, query.partyName);
+            return balance > 0 ? partyBalance(query.partyName, balance) : noOutstanding(query.partyName);
+          }
+          return totalUdhaar(calculateTotalUdhaar(transactions));
+        }
+        case 'today_total': {
+          return totalUdhaar(calculateTotalUdhaar(transactions));
+        }
+        default:
+          return { text: 'Mitra, samajh nahi aaya.', speech: 'मित्र, समझ नहीं आया।' };
+      }
+    },
+    [transactions],
+  );
+
+  const { state, actions } = useVoice(settings, saveTransaction, getQueryResult);
+
+  return (
+    <div className="min-h-screen gradient-mesh">
+      <div className="md:pl-64">
+        <div className="px-4 py-6 pb-28 md:pb-8 md:px-8 max-w-6xl mx-auto">
+          {/* Header — KhataMitra AI as primary brand */}
+          <div className="mb-5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="md:hidden">
+                <Logo size="sm" showText={false} />
+              </div>
+              <div>
+                <h1 className="text-lg md:text-2xl font-bold text-navy leading-tight">KhataMitra AI</h1>
+                <p className="text-xs text-teal font-medium">Your Personal AI Munim</p>
+                {settings.shopName && (
+                  <p className="text-xs text-muted-foreground mt-0.5">{settings.shopName}</p>
+                )}
+              </div>
+            </div>
+            <Link
+              href="/"
+              className="hidden md:flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Website
+            </Link>
+          </div>
+
+          {/* Mobile back-to-website link */}
+          <Link
+            href="/"
+            className="md:hidden flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors mb-4"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Website
+          </Link>
+
+          {/* Voice Assistant */}
+          <div className="mb-6 rounded-2xl border border-border bg-card/80 backdrop-blur-sm p-6 md:p-8 shadow-sm">
+            <div className="flex items-center justify-center gap-2 mb-4">
+              <Sparkles className="h-4 w-4 text-primary" />
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                AI Munim
+              </span>
+            </div>
+            <VoiceAssistant state={state} actions={actions} />
+          </div>
+
+          {/* Dashboard Cards */}
+          <div className="mb-6">
+            <h2 className="text-sm font-semibold text-navy mb-3 flex items-center gap-2">
+              <span className="h-5 w-1 rounded-full bg-primary" />
+              Today's Summary
+            </h2>
+            <DashboardCards stats={stats} />
+          </div>
+
+          {/* Chart + Recent Transactions */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+            <SalesChart transactions={transactions} />
+            <div>
+              <h2 className="text-sm font-semibold text-navy mb-3 flex items-center gap-2">
+                <span className="h-5 w-1 rounded-full bg-teal" />
+                Recent Transactions
+              </h2>
+              {loading ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-16 rounded-xl bg-secondary animate-pulse" />
+                  ))}
+                </div>
+              ) : (
+                <TransactionList transactions={transactions} emptyMessage="No transactions yet. Tap the mic and say something!" />
+              )}
+            </div>
+          </div>
+
+          {/* Manual Entry */}
+          <div className="max-w-md mx-auto">
+            <ManualEntry onSave={saveTransaction} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

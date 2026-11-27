@@ -1,0 +1,117 @@
+import type { TransactionType } from '../types';
+
+export interface TypeKeyword {
+  type: TransactionType;
+  keywords: string[];
+}
+
+/**
+ * Multilingual keyword tables for transaction type detection.
+ * Covers Hindi (Roman + Devanagari), Hinglish, and English.
+ *
+ * ORDER MATTERS: udhaar_repaid is checked BEFORE udhaar_given so that
+ * "udhaar wapas" is not swallowed by the bare "udhaar" keyword.
+ */
+export const TYPE_KEYWORDS: TypeKeyword[] = [
+  {
+    type: 'sale',
+    keywords: [
+      'bikri', 'bikree', 'bech', 'becha', 'bechi', 'sales', 'sale',
+      'sold', 'selling', 'बिक्री', 'बेच', 'बेचा', 'बेची',
+    ],
+  },
+  {
+    type: 'purchase',
+    keywords: [
+      'kharid', 'kharidi', 'khareed', 'khareeda', 'purchase', 'bought',
+      'buying', 'खरीद', 'खरीदा', 'खरीदी',
+    ],
+  },
+  {
+    type: 'expense',
+    keywords: [
+      'kharcha', 'kharch', 'kharcha hua', 'expense', 'spent', 'spend',
+      'खर्च', 'खर्चा', 'खर्च हुआ',
+    ],
+  },
+  {
+    type: 'receipt',
+    keywords: [
+      'rassi', 'rased', 'rasid', 'receipt', 'received', 'paiya',
+      'paisa mila', 'paisa mile', 'mila', 'mile', 'receive hue',
+      'payment mila', 'payment mile', 'aaya paisa', 'paisa aaya',
+      'पैसा मिला', 'पैसा मिले', 'रसीद', 'राशि प्राप्त', 'मिला',
+    ],
+  },
+  {
+    type: 'supplier_payment',
+    keywords: [
+      'supplier', 'supplier ko diye', 'supplier ko diya', 'supplier payment',
+      'vendor ko diye', 'wholesaler ko', 'supplier ko', 'सप्लायर को',
+      'सप्लायर को दिए', 'विक्रेता को',
+    ],
+  },
+  // udhaar_repaid MUST come before udhaar_given so "udhaar wapas" matches here first
+  {
+    type: 'udhaar_repaid',
+    keywords: [
+      'udhaar wapas', 'udhar wapas', 'udhaar ke wapas', 'udhar ke wapas',
+      'udhaar wapsi', 'udhar wapsi',
+      'wapas diye', 'wapas diya', 'wapas mila', 'wapas aaya',
+      'repaid', 'return', 'paisa wapas', 'refund',
+      'udhaar chukta', 'udhar chukta', 'chukta',
+      'उधार वापस', 'उधार के वापस', 'वापस दिए', 'वापस दिया', 'पैसा वापस',
+      'उधार चुकता', 'चुकता',
+    ],
+  },
+  {
+    type: 'udhaar_given',
+    keywords: [
+      'udhaar diya', 'udhar diya', 'udhar given', 'udhaar given',
+      'udhaar gaya', 'udhar gaya', 'udhaar de', 'udhar de',
+      'credit diya', 'on credit', 'udhaar likha', 'udhar likha',
+      'उधार दिया', 'उधार दे', 'उधार गया', 'उधार लिखा',
+      // Bare "udhaar"/"udhar" — last resort, only if no wapas/chukta keyword matched
+      'udhaar', 'udhar', 'उधार',
+    ],
+  },
+];
+
+/** Confirmation keywords (yes/haan) — bare "karo" removed to avoid false confirms */
+export const CONFIRM_KEYWORDS: string[] = [
+  'haan', 'haanji', 'han', 'yes', 'yeah', 'yep', 'yup',
+  'theek', 'thik', 'thik hai', 'ok', 'okay',
+  'save karo', 'save kar do', 'confirm', 'confirm karo',
+  'करो', 'कर दो', 'हां', 'हाँ', 'ठीक', 'सेव करो', 'कन्फर्म',
+];
+
+/** Cancellation keywords (no/nahi) */
+export const CANCEL_KEYWORDS: string[] = [
+  'nahi', 'nahin', 'na', 'no', 'nope', 'cancel', 'cancel karo',
+  'nai', 'नहीं', 'नही', 'ना', 'कैंसल',
+];
+
+/** Correction keywords (change amount) */
+export const CORRECTION_KEYWORDS: string[] = [
+  'nahi', 'nahin', 'na', 'बदल', 'change', 'correct', 'sahi',
+  'actually', 'no not', 'wait', 'रुको', 'रुक',
+];
+
+/** Query keywords (asking for information, not recording) */
+export const QUERY_KEYWORDS: string[] = [
+  'batao', 'kitna', 'kitni', 'kaisa', 'kaisi', 'hisab', 'hisaab',
+  'summary', 'total', 'baki', 'baaki', 'outstanding', 'bata',
+  'बताओ', 'कितना', 'कितनी', 'हिसाब', 'बाकी', 'बता',
+];
+
+/** Party name extraction keywords (ko/ne/from) */
+export const PARTY_INDICATORS: string[] = [
+  ' ko ', ' ne ', ' se ', ' se ', ' from ', ' to ', ' को ', ' ने ', ' से ',
+];
+
+export const PAYMENT_METHOD_KEYWORDS: { method: 'cash' | 'upi' | 'card' | 'cheque'; keywords: string[] }[] = [
+  { method: 'upi', keywords: ['upi', 'phonepe', 'phone pe', 'google pay', 'gpay', 'paytm', 'bhim', 'यूपीआई'] },
+  { method: 'card', keywords: ['card', 'credit card', 'debit card', 'कार्ड'] },
+  { method: 'cheque', keywords: ['cheque', 'check', 'चेक'] },
+  { method: 'cash', keywords: ['cash', 'nagad', 'नकद', 'नगद'] },
+];

@@ -1,0 +1,215 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseCommand } from '../lib/parser/parseCommand';
+import { extractAmount } from '../lib/parser/numbers';
+import { TYPE_KEYWORDS } from '../lib/parser/vocabulary';
+import { todaySummary, confirmTransaction, missingPartyName, type SummaryData } from '../lib/i18n/responses';
+
+describe('Regression: Udhaar repayment priority', () => {
+  it('"udhaar wapas" should be detected as udhaar_repaid, not udhaar_given', () => {
+    const result = parseCommand('ramesh ne 5000 udhaar wapas kiya');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'udhaar_repaid');
+    assert.equal(result.transaction?.amount, 5000);
+  });
+
+  it('"udhaar ke wapas" should be detected as udhaar_repaid', () => {
+    const result = parseCommand('5000 ka udhaar ke wapas');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'udhaar_repaid');
+  });
+
+  it('"udhaar chukta" should be detected as udhaar_repaid', () => {
+    const result = parseCommand('ramesh ka 3000 udhaar chukta');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'udhaar_repaid');
+  });
+
+  it('bare "udhaar" should still be detected as udhaar_given', () => {
+    const result = parseCommand('ramesh ko 500 udhaar diya');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'udhaar_given');
+  });
+
+  it('TYPE_KEYWORDS: udhaar_repaid comes before udhaar_given', () => {
+    const repaidIdx = TYPE_KEYWORDS.findIndex((k) => k.type === 'udhaar_repaid');
+    const givenIdx = TYPE_KEYWORDS.findIndex((k) => k.type === 'udhaar_given');
+    assert.ok(repaidIdx < givenIdx, 'udhaar_repaid must come before udhaar_given in TYPE_KEYWORDS');
+  });
+});
+
+describe('Regression: Receipt vocabulary', () => {
+  it('"mila" should be detected as receipt', () => {
+    const result = parseCommand('5000 mila');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'receipt');
+    assert.equal(result.transaction?.amount, 5000);
+  });
+
+  it('"mile" should be detected as receipt', () => {
+    const result = parseCommand('3000 mile');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'receipt');
+  });
+
+  it('"receive hue" should be detected as receipt', () => {
+    const result = parseCommand('2000 receive hue');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'receipt');
+  });
+
+  it('"payment mila" should be detected as receipt', () => {
+    const result = parseCommand('4000 payment mila');
+    assert.equal(result.intent, 'record');
+    assert.equal(result.transaction?.type, 'receipt');
+  });
+});
+
+describe('Regression: Hindi number recognition', () => {
+  it('"hazaar" alone should be recognized as 1000', () => {
+    assert.equal(extractAmount('hazaar'), 1000);
+  });
+
+  it('"hazar" alone should be recognized as 1000', () => {
+    assert.equal(extractAmount('hazar'), 1000);
+  });
+
+  it('"saadhe paanch hazaar" should be 5500', () => {
+    assert.equal(extractAmount('saadhe paanch hazaar'), 5500);
+  });
+
+  it('"saadhe paanch hazar" should be 5500 (alternate spelling)', () => {
+    assert.equal(extractAmount('saadhe paanch hazar'), 5500);
+  });
+
+  it('"dedh hazaar" should be 1500', () => {
+    assert.equal(extractAmount('dedh hazaar'), 1500);
+  });
+
+  it('"dedh hazar" should be 1500 (alternate spelling)', () => {
+    assert.equal(extractAmount('dedh hazar'), 1500);
+  });
+
+  it('"lakh" alone should be 100000', () => {
+    assert.equal(extractAmount('lakh'), 100000);
+  });
+
+  it('"paanch hazaar" should be 5000', () => {
+    assert.equal(extractAmount('paanch hazaar'), 5000);
+  });
+
+  it('"saath hazaar" should be 60000', () => {
+    assert.equal(extractAmount('saath hazaar'), 60000);
+  });
+});
+
+describe('Regression: Confirm keywords — bare "karo" removed', () => {
+  it('CONFIRM_KEYWORDS should not contain bare "karo"', () => {
+    // "karo" alone could cause false confirms from noise
+    const { CONFIRM_KEYWORDS } = require('../lib/parser/vocabulary');
+    assert.ok(!CONFIRM_KEYWORDS.includes('karo'), 'bare "karo" should not be a confirm keyword');
+  });
+
+  it('"save karo" should still confirm', () => {
+    const result = parseCommand('save karo');
+    assert.equal(result.intent, 'confirm');
+  });
+
+  it('"save kar do" should still confirm', () => {
+    const result = parseCommand('save kar do');
+    assert.equal(result.intent, 'confirm');
+  });
+
+  it('"haan" should still confirm', () => {
+    const result = parseCommand('haan');
+    assert.equal(result.intent, 'confirm');
+  });
+});
+
+describe('Regression: Udhaar party name extraction', () => {
+  it('"Ramesh ko 500 udhaar diya" should extract partyName Ramesh', () => {
+    const result = parseCommand('Ramesh ko 500 udhaar diya');
+    assert.equal(result.transaction?.partyName, 'Ramesh');
+    assert.equal(result.transaction?.type, 'udhaar_given');
+  });
+
+  it('"Ramesh ne 3000 udhaar wapas kiya" should extract partyName Ramesh', () => {
+    const result = parseCommand('Ramesh ne 3000 udhaar wapas kiya');
+    assert.equal(result.transaction?.partyName, 'Ramesh');
+    assert.equal(result.transaction?.type, 'udhaar_repaid');
+  });
+});
+
+describe('Regression: Complete daily summary', () => {
+  it('todaySummary should include all transaction types', () => {
+    const data: SummaryData = {
+      sales: 5000,
+      purchases: 2000,
+      expenses: 500,
+      receipts: 1000,
+      supplierPayments: 800,
+      totalUdhaar: 3000,
+    };
+    const resp = todaySummary(data);
+    assert.ok(resp.text.includes('5000'), 'summary should include sales');
+    assert.ok(resp.text.includes('2000'), 'summary should include purchases');
+    assert.ok(resp.text.includes('500'), 'summary should include expenses');
+    assert.ok(resp.text.includes('1000'), 'summary should include receipts');
+    assert.ok(resp.text.includes('800'), 'summary should include supplier payments');
+    assert.ok(resp.text.includes('3000'), 'summary should include total udhaar');
+  });
+
+  it('todaySummary should handle zero transactions gracefully', () => {
+    const data: SummaryData = {
+      sales: 0,
+      purchases: 0,
+      expenses: 0,
+      receipts: 0,
+      supplierPayments: 0,
+      totalUdhaar: 0,
+    };
+    const resp = todaySummary(data);
+    assert.ok(resp.text.includes('koi transaction nahi'), 'should say no transactions');
+  });
+
+  it('todaySummary speech should include Devanagari text', () => {
+    const data: SummaryData = {
+      sales: 5000,
+      purchases: 0,
+      expenses: 0,
+      receipts: 0,
+      supplierPayments: 0,
+      totalUdhaar: 2000,
+    };
+    const resp = todaySummary(data);
+    assert.ok(resp.speech.includes('बिक्री'), 'speech should include Hindi for sales');
+    assert.ok(resp.speech.includes('उधार'), 'speech should include Hindi for udhaar');
+  });
+});
+
+describe('Regression: Udhaar confirmation templates', () => {
+  it('udhaar_given confirmation should mention customer name prominently', () => {
+    const resp = confirmTransaction('udhaar_given', 500, 'Ramesh');
+    assert.ok(resp.text.includes('Ramesh'), 'udhaar confirmation should mention party name');
+    assert.ok(resp.text.includes('udhaar'), 'should mention udhaar');
+  });
+
+  it('udhaar_repaid confirmation should mention customer name', () => {
+    const resp = confirmTransaction('udhaar_repaid', 3000, 'Suresh');
+    assert.ok(resp.text.includes('Suresh'), 'repaid confirmation should mention party name');
+    assert.ok(resp.text.includes('wapas'), 'should mention wapas');
+  });
+});
+
+describe('Regression: Missing party name template', () => {
+  it('missingPartyName for udhaar_given should ask for name', () => {
+    const resp = missingPartyName('udhaar_given');
+    assert.ok(resp.text.includes('naam'), 'should ask for name');
+    assert.ok(resp.text.includes('udhaar'), 'should mention udhaar');
+  });
+
+  it('missingPartyName for udhaar_repaid should ask who repaid', () => {
+    const resp = missingPartyName('udhaar_repaid');
+    assert.ok(resp.text.includes('udhaar'), 'should mention udhaar');
+  });
+});
