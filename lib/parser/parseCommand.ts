@@ -1,5 +1,5 @@
 import type { TransactionType, PaymentMethod } from '../types';
-import { extractAmount, extractAmountDetailed, convertDevanagariDigits } from './numbers';
+import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply, stripAmountCorrection } from './numbers';
 import {
   TYPE_KEYWORDS,
   CONFIRM_KEYWORDS,
@@ -13,6 +13,8 @@ export type ParseIntent =
   | 'cancel'
   | 'correct'
   | 'query'
+  | 'repeat_amount'
+  | 'clarify_type'
   | 'unknown';
 
 export interface ParsedTransaction {
@@ -31,6 +33,11 @@ export interface ParseResult {
   intent: ParseIntent;
   transaction?: ParsedTransaction;
   correctedAmount?: number;
+  amount?: number;
+  creditDirectionUnclear?: boolean;
+  partyName?: string;
+  paymentMethod?: PaymentMethod;
+  correctionAmbiguous?: boolean;
   query?: {
     type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total';
     partyName?: string;
@@ -40,8 +47,8 @@ export interface ParseResult {
 
 const QUERY_WORDS = ['batao', 'kitna', 'kitni', 'kaisa', 'kaisi', 'bata', 'kitne', 'कितना', 'कितनी', 'कितने', 'बताओ', 'बता'];
 
-function normalize(text: string): string {
-  return convertDevanagariDigits(text.toLowerCase().trim());
+export function normalize(text: string): string {
+  return convertDevanagariDigits(text.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' '));
 }
 
 function escapeRegex(s: string): string {
@@ -49,12 +56,9 @@ function escapeRegex(s: string): string {
 }
 
 function containsAny(text: string, keywords: string[]): boolean {
-  return keywords.some((kw) => {
-    if (kw.includes(' ')) {
-      return text.includes(kw);
-    }
-    return new RegExp(`\\b${escapeRegex(kw)}\\b`).test(text);
-  });
+  return keywords.some((keyword) =>
+    new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])${escapeRegex(keyword)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, 'u').test(text),
+  );
 }
 
 function containsAnyDevanagari(text: string, keywords: string[]): boolean {
@@ -96,34 +100,14 @@ function hasQueryWord(text: string): boolean {
  * Extract a party name from the text.
  */
 function extractPartyName(text: string): string | undefined {
-  const stopWords = ['aaj', 'supplier', 'vendor', 'kal', 'jo', 'ne', 'ko', 'se', 'ka', 'ke'];
-
-  const patterns = [
-    /\b([a-zA-Z]+)\s+ko\b/,
-    /\b([a-zA-Z]+)\s+ne\b/,
-    /\b([a-zA-Z]+)\s+se\b/,
-    /\b([a-zA-Z]+)\s+ke\s+udhaar\b/,
-    /\b([a-zA-Z]+)\s+(?:ka|ke|ne)\s+(?:udhaar|udhar|wapas)/,
-  ];
-
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) {
-      const name = match[1];
-      if (!stopWords.includes(name.toLowerCase()) && name.length > 1) {
-        return name.charAt(0).toUpperCase() + name.slice(1);
-      }
-    }
-  }
-
-  // Devanagari name pattern
-  const devPattern = /\b([\u0900-\u097F]+)\s+को\b/;
-  const devMatch = text.match(devPattern);
-  if (devMatch) {
-    return devMatch[1];
-  }
-
-  return undefined;
+  const match = text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:ko|ne|se|ke naam par|को|ने|से|के नाम पर)(?=$|[\s।,.?!])/u)
+    ?? text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+?) ?च्या नावावर(?=$|[\s।,.?!])/u)
+    ?? text.match(/^((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:repaid|paid back)(?: |$)/u);
+  if (!match) return undefined;
+  const words = match[1].split(' ');
+  while (words.length && /^(?:aaj|kal|customer|supplier|vendor|आज|कल|सप्लायर)$/u.test(words[0])) words.shift();
+  if (words.some((word) => extractAmount(word) !== null)) return undefined;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || undefined;
 }
 
 /**
@@ -157,7 +141,7 @@ function detectQuery(text: string): ParseResult['query'] {
   }
 
   // "Ramesh ka udhaar kitna hai" → party_balance
-  const partyMatch = text.match(/\b([a-zA-Z]+)\s+(?:ka|ke)\s+(?:udhaar|udhar|baaki|baki|outstanding)/);
+  const partyMatch = text.match(/^([\p{L}\p{M}'’-]+(?: +[\p{L}\p{M}'’-]+){0,3}) +(?:ka|ke|का|के) +(?:(?:kitna|kitni|कितना|कितनी) +)?(?:udhaar|udhar|baaki|baki|outstanding|उधार|बाकी)/u);
   if (partyMatch) {
     const stopWords = ['aaj', 'supplier', 'vendor', 'kal'];
     if (!stopWords.includes(partyMatch[1].toLowerCase())) {
@@ -211,8 +195,17 @@ export function parseCommand(text: string): ParseResult {
     return { intent: 'unknown', raw };
   }
 
+  if (/^(?:(?:amount|amont|अमाउंट|रकम) +(?:galat|गलत)(?: +(?:hai|है))?|(?:phir se|फिर से) +(?:amount|अमाउंट|रकम) +(?:likho|लिखो)|(?:amount|अमाउंट|रकम) +(?:change karo|चेंज करो|बदलो))[।.!?]*$/u.test(normalized)) {
+    return { intent: 'repeat_amount', raw };
+  }
+  const correction = stripAmountCorrection(normalized);
+  if (correction !== normalized && isAmountReply(correction)) {
+    const detail = extractAmountDetailed(correction);
+    if (detail) return { intent: 'correct', correctedAmount: detail.value, correctionAmbiguous: detail.ambiguous, raw };
+  }
+
   const wordCount = normalized.split(/\s+/).length;
-  const txType = detectTransactionType(normalized);
+
   const amountDetail = safeExtractAmountDetailed(normalized, wordCount);
   const amount = amountDetail?.amount ?? null;
   const isQuery = hasQueryWord(normalized);
@@ -225,6 +218,27 @@ export function parseCommand(text: string): ParseResult {
       return { intent: 'query', query, raw };
     }
   }
+
+  const currency = normalized.includes('₹') || containsAny(normalized, ['rupees', 'rupee', 'rupaye', 'rupay', 'रुपये', 'रुपए', 'रुपया']);
+  const canonical = containsAny(normalized, ['udhaar', 'udhar', 'udar', 'उधार', 'ऊधार', 'उधारी']);
+  // “उधर” also means “over there”. Require a currency construction that
+  // treats it as a noun, not a command such as “500 रुपये उधर भेजो”.
+  const contextual = /(?:^| )(?:(?:रुपये|रुपए|rupees?|rupaye) +(?:के|का|की|ka|ki) +उधर(?=$|[ ।.!?])|(?:रुपये|रुपए|rupees?|rupaye) +उधर[।.!? ]*$)/u.test(normalized);
+  const credit = canonical || contextual;
+  const given = credit && (containsAny(normalized, [
+    'diya', 'diye', 'दिया', 'दिए', 'दिये', 'दिली', 'दिले', 'given',
+  ]) || containsAny(normalized, ['udhaar de', 'udhar de', 'उधार दे']));
+  const repaid = credit && containsAny(normalized, [
+    'wapas', 'wapis', 'vapas', 'chukta', 'वापस', 'वापिस', 'चुकता', 'चुकाया', 'परत', 'repaid', 'paid back',
+  ]);
+  const financeDetails = {
+    amount: !amountDetail?.ambiguous ? amount ?? undefined : undefined,
+    partyName: extractPartyName(normalized), paymentMethod: detectPaymentMethod(normalized),
+  };
+  if (credit && !given && !repaid) {
+    return { intent: 'clarify_type', creditDirectionUnclear: true, ...financeDetails, raw };
+  }
+  const txType = repaid ? 'udhaar_repaid' : given ? 'udhaar_given' : detectTransactionType(normalized);
 
   // 2. RECORD: If a transaction type is detected, this is a recording command
   if (txType) {
@@ -243,14 +257,23 @@ export function parseCommand(text: string): ParseResult {
     };
   }
 
-  // 3. CORRECTION: "nahi" + amount, or bare amount (in context of pending tx)
-  if (containsAny(normalized, CANCEL_KEYWORDS) && amount !== null && amount > 0) {
-    return { intent: 'correct', correctedAmount: amount, raw };
+  if (!isQuery && amountDetail?.ambiguous) {
+    return { intent: 'correct', correctionAmbiguous: true, raw };
   }
 
-  // Bare amount with no type → correction (in context of pending tx)
-  if (amount !== null && amount > 0 && wordCount <= 4) {
-    return { intent: 'correct', correctedAmount: amount, raw };
+  // 3. CORRECTION: "nahi" + amount, or bare amount (in context of pending tx)
+  if (containsAny(normalized, CANCEL_KEYWORDS) && amount !== null && amount > 0) {
+    return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
+  }
+
+  if (!isQuery && currency && amount && !isAmountReply(normalized)) {
+    return { intent: 'clarify_type', ...financeDetails, raw };
+  }
+
+  // Amount-only replies can include multiple scales and a currency suffix.
+  const currencySuffix = /(?:^| )(?:rupees?|rupaye|rupay|रुपये|रुपए)[।.!]?$/u.test(normalized);
+  if (!isQuery && amount !== null && amount > 0 && (wordCount <= 4 || currencySuffix || isAmountReply(normalized))) {
+    return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
   }
 
   // 4. CANCEL: "nahi", "cancel karo" — short negative without amount
@@ -272,7 +295,7 @@ export function parseCommand(text: string): ParseResult {
   return { intent: 'unknown', raw };
 }
 
-function buildDescription(type: TransactionType, amount: number, text: string): string {
+export function buildDescription(type: TransactionType, amount: number, text: string): string {
   const typeLabels: Record<TransactionType, string> = {
     sale: 'Bikri',
     purchase: 'Kharid',

@@ -175,6 +175,7 @@ const HINDI_HUNDRED_WORDS: Record<string, number> = {
 interface FractionalRule {
   /** Keywords that trigger this rule (Roman Hindi + Devanagari) */
   keywords: string[];
+  implicitBase?: number;
   /**
    * Given the base value of the following unit, compute the amount.
    * E.g. saadhe adds 0.5: saadhe paanch hazaar = (5 + 0.5) * 1000 = 5500
@@ -186,18 +187,20 @@ const FRACTIONAL_RULES: FractionalRule[] = [
   // Dedh = 1.5 × unit.  "dedh hazaar" = 1500, "dedh sau" = 150
   // compute(1) = 1.5, compute(100) = 150, compute(1000) = 1500
   {
-    keywords: ['dedh', 'deddh', 'डेढ़', 'डेढ'],
+    keywords: ['dedh', 'deddh', 'deṛh', 'डेढ', 'दीड'],
+    implicitBase: 1,
     compute: (u) => 1.5 * u,
   },
   // Dhai = 2.5 × unit.  "dhai hazaar" = 2500, "dhai sau" = 250
   {
-    keywords: ['dhai', 'dhayi', 'ढाई', 'ढाइ'],
+    keywords: ['dhai', 'dhaai', 'dhayi', 'ढाई', 'ढाइ', 'अडीच'],
+    implicitBase: 1,
     compute: (u) => 2.5 * u,
   },
   // Saadhe = number + 0.5.  "saadhe paanch" = 5.5, "saadhe paanch hazaar" = 5500
   // compute(5) = 5.5, then × scale
   {
-    keywords: ['saadhe', 'saade', 'साढ़े', 'साढ़े'],
+    keywords: ['saadhe', 'sadhe', 'saade', 'sade', 'saarhe', 'saaḍhe', 'साढे', 'साडे'],
     compute: (u) => u + 0.5,
   },
   // Sawa = number + 0.25.  "sawa do" = 2.25, "sawa hazaar" = 1.25*1000=1250
@@ -209,7 +212,7 @@ const FRACTIONAL_RULES: FractionalRule[] = [
   // Paune = number - 0.25.  "paune do" = 1.75, "paune hazaar" = 0.75*1000=750
   // compute(2) = 1.75, compute(1) = 0.75
   {
-    keywords: ['paune', 'pavne', 'पौने', 'पौणे'],
+    keywords: ['paune', 'paunay', 'pone', 'pavne', 'पौने', 'पौणे'],
     compute: (u) => u - 0.25,
   },
 ];
@@ -217,15 +220,15 @@ const FRACTIONAL_RULES: FractionalRule[] = [
 // ─── Devanagari number words (digits 0–100 spoken) ─────────────────────────
 
 const DEVANAGARI_NUMBER_WORDS: Record<string, number> = {
-  'शून्य': 0, 'एक': 1, 'दो': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाँच': 5,
-  'छह': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'दस': 10,
-  'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15,
+  'शून्य': 0, 'एक': 1, 'दो': 2, 'दोन': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाच': 5, 'पाँच': 5,
+  'छह': 6, 'सहा': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'नऊ': 9, 'दस': 10,
+  'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15, 'पन्द्रह': 15,
   'सोलह': 16, 'सत्रह': 17, 'अठारह': 18, 'उन्नीस': 19, 'बीस': 20,
-  'पच्चीस': 25, 'तीस': 30, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
+  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'इकतीस': 31, 'इकत्तीस': 31, 'पैंतीस': 35, 'पैतीस': 35, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
 };
 
 const DEVANAGARI_MULTIPLIERS: Record<string, number> = {
-  'हज़ार': 1000, 'हजार': 1000,
+  'शे': 100, 'कोटी': 10000000, 'हज़ार': 1000, 'हजार': 1000,
   'लाख': 100000, 'करोड़': 10000000, 'करोड': 10000000,
 };
 
@@ -244,120 +247,50 @@ export function convertDevanagariDigits(text: string): string {
  * Normalize text for number parsing: lowercase, convert Devanagari digits,
  * strip currency symbols and words.
  */
-function preprocess(text: string): string {
-  let s = convertDevanagariDigits(text.trim().toLowerCase());
-  s = s.replace(/[₹,]/g, ' ');
-  s = s.replace(/\brupaye?\b/g, ' ');
-  s = s.replace(/\brupees?\b/g, ' ');
-  s = s.replace(/\brs\.?\b/g, ' ');
+export function normalizeAmountText(text: string): string {
+  // NFC can decompose Devanagari nukta letters. Fold nukta consistently on the
+  // amount path only, so names and other transcript text keep their spelling.
+  let s = convertDevanagariDigits(text.normalize('NFC').toLowerCase())
+    .replace(/[\u093C\u200B-\u200D\uFEFF]/gu, '')
+    .replace(/\d+(?:,\d+)+/g, (number) =>
+      /^\d{1,3}(?:(?:,\d{2})*,\d{3}|(?:,\d{3})+)$/.test(number) ? number.replace(/,/g, '') : number);
+  // Marathi also writes hundreds as a single word, such as पाचशे.
+  s = s.replace(/[\p{L}\p{M}]+शे(?![\p{L}\p{M}])/gu, (word) => {
+    const prefix = word.slice(0, -2);
+    return lookupNumberWord(prefix) === null ? word : `${prefix} शे`;
+  });
+  s = s.match(/\d+(?:\.\d+)?|[\p{L}\p{M}]+/gu)?.join(' ') ?? '';
   // "and" as a connector: "two thousand and five hundred"
   s = s.replace(/\band\b/g, ' ');
-  return s;
+  return s.trim().replace(/\s+/g, ' ');
 }
 
 // ─── Fractional expression matcher ──────────────────────────────────────────
 
-/**
- * Try to match a fractional expression at the beginning of the token stream.
- * Returns the computed value and the number of tokens consumed, or null.
- *
- * Examples:
- *   "dedh hazaar" → 1500, consumed 2
- *   "saadhe paanch hazaar" → 5500, consumed 3
- *   "sawa do" → 2500 (sawa do = 2.25 * 1000 when no unit follows... but
- *       actually "sawa do" = 2.25, which as a standalone is ambiguous)
- *   "paune paanch sau" → 475 (4.75 * 100)
- */
-function matchFractional(
-  tokens: string[],
-  startIndex: number,
-): { value: number; consumed: number } | null {
-  const token = tokens[startIndex];
-  if (!token) return null;
+const FRACTION_BY_TOKEN = new Map(FRACTIONAL_RULES.flatMap((rule) =>
+  rule.keywords.map((keyword) => [keyword, rule] as const),
+));
 
-  for (const rule of FRACTIONAL_RULES) {
-    if (!rule.keywords.includes(token)) continue;
-
-    // Look at the next token(s) to determine the unit value
-    const nextToken = tokens[startIndex + 1];
-    if (!nextToken) {
-      // Fractional word alone (e.g. "dedh" = 1500, "dhai" = 2500)
-      // Only valid for dedh/dhai which have default unit of 1000
-      if (token === 'dedh' || token === 'deddh' || token === 'डेढ़' || token === 'डेढ') {
-        return { value: 1500, consumed: 1 };
-      }
-      if (token === 'dhai' || token === 'dhayi' || token === 'ढाई' || token === 'ढाइ') {
-        return { value: 2500, consumed: 1 };
-      }
-      return null;
-    }
-
-    // Check if next token is a number word
-    const nextValue = lookupNumberWord(nextToken);
-    if (nextValue !== null) {
-      // Check if there's a scale word after the number
-      const scaleToken = tokens[startIndex + 2];
-      const scaleValue = lookupMultiplier(scaleToken);
-      if (scaleValue !== null) {
-        // "saadhe paanch hazaar" = compute(5) * 1000 = 7.5*1000... no.
-        // saadhe compute = u + 0.5*u = 1.5*u. compute(5) = 7.5... that's wrong.
-        // Actually saadhe = unit + half of unit. saadhe 5 = 5 + 2.5 = 5.5
-        // So compute should be: u + 0.5*u for saadhe → 5+2.5 = 5.5
-        // Then 5.5 * 1000 = 5500. Correct!
-        // BUT the current compute for saadhe is (u) => u + 0.5*u = 1.5*u
-        // compute(5) = 7.5, not 5.5. That's the bug!
-        // Fix: saadhe should be u + 0.5*u where u is the NUMBER, giving 1.5*number
-        // Wait no: saadhe paanch = 5.5, which is 5 + 0.5. NOT 5 + 2.5.
-        // So saadhe adds 0.5 (not 0.5*u), giving number + 0.5.
-        // saadhe paanch hazaar = (5 + 0.5) * 1000 = 5500.
-        // dedh = 1 + 0.5 = 1.5 (always 1.5)
-        // dhai = 2 + 0.5 = 2.5 (always 2.5)
-        // sawa do = 2 + 0.25 = 2.25
-        // paune do = 2 - 0.25 = 1.75
-        // So: compute(number) = number + 0.5 (saadhe), number + 0.25 (sawa), number - 0.25 (paune)
-        // Then multiply by scale.
-        return { value: Math.round(rule.compute(nextValue) * scaleValue), consumed: 3 };
-      }
-      // No scale word — default to ×1000 for sawa/paune/saadhe
-      if (token === 'sawa' || token === 'savva' || token === 'सवा' || token === 'सव्वा') {
-        return { value: Math.round(rule.compute(nextValue) * 1000), consumed: 2 };
-      }
-      if (token === 'paune' || token === 'pavne' || token === 'पौने' || token === 'पौणे') {
-        return { value: Math.round(rule.compute(nextValue) * 1000), consumed: 2 };
-      }
-      if (token === 'saadhe' || token === 'saade' || token === 'साढ़े' || token === 'साढ़े') {
-        return { value: Math.round(rule.compute(nextValue) * 1000), consumed: 2 };
-      }
-      // dedh/dhai with a number word (which is typically "sau"=100)
-      // "dedh sau" = compute(100) = 1.5 * 100 = 150
-      return { value: rule.compute(nextValue), consumed: 2 };
-    }
-
-    // Check if next token is directly a scale word (no number in between)
-    const directScale = lookupMultiplier(nextToken);
-    if (directScale !== null) {
-      // "dedh hazaar" = 1.5 * 1000 = 1500 (implicit 1)
-      // "sawa hazaar" = 1.25 * 1000 = 1250 (implicit 1)
-      // "paune hazaar" = 0.75 * 1000 = 750 (implicit 1)
-      // "saadhe hazaar" = 1.5 * 1000 = 1500 (implicit 1)
-      return { value: Math.round(rule.compute(1) * directScale), consumed: 2 };
-    }
-
-    // "dedh" alone = 1500, "dhai" alone = 2500
-    if (token === 'dedh' || token === 'deddh' || token === 'डेढ़' || token === 'डेढ') {
-      return { value: 1500, consumed: 1 };
-    }
-    if (token === 'dhai' || token === 'dhayi' || token === 'ढाई' || token === 'ढाइ') {
-      return { value: 2500, consumed: 1 };
-    }
+function matchFractional(rule: FractionalRule, tokens: string[], index: number) {
+  const next = tokens[index + 1];
+  const directScale = lookupMultiplier(next);
+  const base = lookupNumberWord(next);
+  const scale = lookupMultiplier(tokens[index + 2]);
+  if (directScale !== null) return { value: Math.round(rule.compute(1) * directScale), consumed: 2, scale: directScale };
+  if (rule.implicitBase === undefined && base !== null && Number.isInteger(base) && scale !== null) {
+    return { value: Math.round(rule.compute(base) * scale), consumed: 3, scale };
   }
-
   return null;
+}
+
+function isNumericToken(token: string): boolean {
+  return /^\d+(?:\.\d+)?$/.test(token);
 }
 
 /** Look up a token in all number word dictionaries. */
 function lookupNumberWord(token: string): number | null {
   if (!token) return null;
+  if (isNumericToken(token)) return Number(token);
   if (token in HINDI_NUMBER_WORDS) return HINDI_NUMBER_WORDS[token];
   if (token in ENGLISH_NUMBER_WORDS) return ENGLISH_NUMBER_WORDS[token];
   if (token in DEVANAGARI_NUMBER_WORDS) return DEVANAGARI_NUMBER_WORDS[token];
@@ -394,56 +327,45 @@ function lookupMultiplier(token: string): number | null {
  *      - English tens + ones compound (e.g. "twenty five" = 25)
  *   3. Return total + current
  */
-function parseSpokenNumber(text: string): number | null {
-  const tokens = text.split(/\s+/).filter(Boolean);
+function parseSpokenNumber(tokens: string[]): number | null {
   if (tokens.length === 0) return null;
 
   let total = 0;
   let current = 0;
+  let lastScale = Infinity;
   let found = false;
   let i = 0;
 
   while (i < tokens.length) {
     // 1. Try fractional expression match
-    const frac = matchFractional(tokens, i);
-    if (frac) {
+    const token = tokens[i];
+    const rule = FRACTION_BY_TOKEN.get(token);
+    if (rule) {
+      const frac = matchFractional(rule, tokens, i);
+      if (!frac || current > 0 || frac.scale >= lastScale || frac.value >= lastScale) return null;
+      lastScale = frac.scale;
       total += frac.value;
       found = true;
       i += frac.consumed;
-      current = 0;
       continue;
     }
-
-    const token = tokens[i];
 
     // 2. Check if it's a number word
     const wordValue = lookupNumberWord(token);
     if (wordValue !== null) {
+      if (current > 0) return null;
       // English tens + ones compound: "twenty five" → 25
       if (
         ENGLISH_TENS.includes(token) &&
         i + 1 < tokens.length
       ) {
         const nextVal = lookupNumberWord(tokens[i + 1]);
-        if (nextVal !== null && nextVal < 10) {
+        if (nextVal !== null && nextVal > 0 && nextVal < 10) {
           current += wordValue + nextVal;
           found = true;
           i += 2;
           continue;
         }
-      }
-
-      // Hindi/Devanagari "sau" (100) acts as multiplier when preceded by a number
-      if (token === 'sau' || token === 'सौ') {
-        if (current > 0) {
-          total += current * 100;
-          current = 0;
-        } else {
-          current += 100;
-        }
-        found = true;
-        i++;
-        continue;
       }
 
       current += wordValue;
@@ -456,7 +378,10 @@ function parseSpokenNumber(text: string): number | null {
     const multValue = lookupMultiplier(token);
     if (multValue !== null) {
       if (current === 0) current = 1;
-      total += current * multValue;
+      const scaled = current * multValue;
+      if (multValue >= lastScale || scaled >= lastScale) return null;
+      total += scaled;
+      lastScale = multValue;
       current = 0;
       found = true;
       i++;
@@ -464,12 +389,16 @@ function parseSpokenNumber(text: string): number | null {
     }
 
     // 4. Unknown token — stop if we've found something, skip if not
-    if (found) break;
+    if (found) {
+      // A later scale or fractional marker indicates a split compound.
+      if (tokens.slice(i + 1).some((part) => lookupMultiplier(part) !== null || FRACTION_BY_TOKEN.has(part) || lookupNumberWord(part) !== null)) return null;
+      break;
+    }
     i++;
   }
 
   total += current;
-  return found ? total : null;
+  return found && current < lastScale && total <= Number.MAX_SAFE_INTEGER ? total : null;
 }
 
 // ─── Amount extraction with ambiguity detection ─────────────────────────────
@@ -492,76 +421,59 @@ export interface AmountExtraction {
  */
 export function extractAmount(text: string): number | null {
   const result = extractAmountDetailed(text);
-  return result ? result.value : null;
+  return result && !result.ambiguous ? result.value : null;
 }
 
-/**
- * Extract amount with detailed info including ambiguity detection.
- *
- * Ambiguity cases:
- * - "sawa do" could mean 2250 (2.25×1000) or 225 (2.25×100) — we default
- *   to ×1000 but flag it
- * - "paune do" could mean 1750 or 175 — same issue
- * - Bare fractional words without clear unit context
- */
+/** Extract an amount, or flag a compound that needs to be repeated. */
 export function extractAmountDetailed(text: string): AmountExtraction | null {
-  if (!text) return null;
-
-  const normalized = preprocess(text);
-
-  // 1. Direct numeric extraction (digits)
-  const numericMatch = normalized.match(/\d[\d\s]*\d|\d/);
-  if (numericMatch) {
-    const num = parseInt(numericMatch[0].replace(/\s/g, ''), 10);
-    if (!isNaN(num) && num > 0) {
-      return {
-        value: num,
-        matchedText: numericMatch[0].trim(),
-        ambiguous: false,
-      };
-    }
+  const normalized = normalizeAmountText(text);
+  const tokens = normalized.split(' ').filter(Boolean);
+  if (/(?:^| )\d+(?:\.\d+)? +\d+(?:\.\d+)?(?: |$)/.test(normalized)) {
+    return { value: 0, matchedText: '', ambiguous: true };
   }
-
-  // 2. Spoken-word number parsing
-  const wordNumber = parseSpokenNumber(normalized);
-  if (wordNumber !== null && wordNumber > 0) {
-    // Check for ambiguity: bare fractional words (sawa/paune) without
-    // explicit unit are ambiguous between ×1000 and ×100
-    const ambiguous = isAmbiguousFractional(normalized);
+  for (const [index, token] of tokens.entries()) {
+    const rule = FRACTION_BY_TOKEN.get(token);
+    if (!rule || matchFractional(rule, tokens, index)) continue;
+    const base = rule.implicitBase ?? lookupNumberWord(tokens[index + 1]);
     return {
-      value: wordNumber,
-      matchedText: '',
-      ambiguous,
-      alternatives: ambiguous ? [
-        `${wordNumber} (×1000)`,
-        `${Math.round(wordNumber / 10)} (×100)`,
-      ] : undefined,
+      value: 0,
+      matchedText: tokens.slice(index, index + 3).join(' '),
+      ambiguous: true,
+      ...(base === null ? {} : { alternatives: [1000, 100].map((scale) => String(Math.round(rule.compute(base) * scale))) }),
     };
   }
 
+  const value = parseSpokenNumber(tokens);
+  if (value !== null && value > 0) return { value, matchedText: '', ambiguous: false };
+  if (tokens.some((token) => FRACTION_BY_TOKEN.has(token) || lookupMultiplier(token) !== null || lookupNumberWord(token) !== null)) {
+    return { value: 0, matchedText: '', ambiguous: true };
+  }
   return null;
 }
 
-/**
- * Check if the text contains a bare "sawa"/"paune" expression without
- * an explicit scale word, making the result ambiguous.
- */
-function isAmbiguousFractional(text: string): boolean {
-  const tokens = text.split(/\s+/).filter(Boolean);
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    const isSawaPaune = ['sawa', 'savva', 'सवा', 'सव्वा', 'paune', 'pavne', 'पौने', 'पौणे'].includes(t);
-    if (!isSawaPaune) continue;
+/** A standalone reply can be long, but must contain only amount words. */
+export function isAmountReply(text: string): boolean {
+  const words = normalizeAmountText(text).split(' ').filter(Boolean);
+  return words.length > 0 && words.every((word) => (
+    lookupNumberWord(word) !== null || lookupMultiplier(word) !== null ||
+    FRACTION_BY_TOKEN.has(word) || /^(?:rupay[ea]?|rupees?|रुपये|रुपए|रुपया)$/u.test(word)
+  ));
+}
 
-    // Check if there's an explicit scale word after the number
-    const numToken = tokens[i + 1];
-    const scaleToken = tokens[i + 2];
-    const hasScale = scaleToken && lookupMultiplier(scaleToken) !== null;
+/** Report the number tokens considered by the parser without changing their scale. */
+export function describeAmountTokens(text: string) {
+  const tokens = normalizeAmountText(text).split(' ');
+  return {
+    numberWords: tokens.filter((token) => lookupNumberWord(token) !== null || FRACTION_BY_TOKEN.has(token)),
+    numberScales: tokens.filter((token) => lookupMultiplier(token) !== null),
+  };
+}
 
-    // If there's a number but no scale, it's ambiguous
-    if (numToken && lookupNumberWord(numToken) !== null && !hasScale) {
-      return true;
-    }
-  }
-  return false;
+export function stripAmountCorrection(text: string): string {
+  const replacement = text.match(/^(.+?) +(?:nahi|nahin|नहीं|नही)[ ,]+(.+)$/u);
+  if (replacement && isAmountReply(replacement[1]) && isAmountReply(replacement[2])) return replacement[2];
+  return text.replace(/^(?:maine|मैंने) +/u, '').replace(/ +(?:bola tha|बोला था)[।.!?]*$/u, '')
+    .replace(/^(?:nahi|nahin|नहीं|नही|no)[\s,]+/u, '')
+    .replace(/^(?:amount|अमाउंट|रकम|रक़म)[\s,:]+/u, '')
+    .replace(/(?: +(?:hai|है))[।.!?]*$/u, '');
 }

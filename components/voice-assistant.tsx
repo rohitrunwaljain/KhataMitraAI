@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   Mic, MicOff, Check, X, AlertCircle, Loader2, Volume2, Pencil,
   Bug, ChevronDown, ChevronUp, Send, User, HelpCircle, RotateCcw,
@@ -10,13 +10,13 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { TRANSACTION_TYPE_LABELS } from '@/lib/types';
-import { useAudioWaveform } from '@/hooks/use-audio-waveform';
-import type { VoiceState, VoiceActions } from '@/hooks/use-voice';
+import type { VoiceState, VoiceActions, LiveTranscript } from '@/hooks/use-voice';
 import type { PendingTransaction, DebugInfo } from '@/lib/voice/conversation';
 
 interface VoiceAssistantProps {
   state: VoiceState;
   actions: VoiceActions;
+  liveTranscript: LiveTranscript;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -24,30 +24,17 @@ const STATE_LABELS: Record<string, string> = {
   listening: 'Boliye, Mitra!',
   processing: 'Understanding your hisaab...',
   confirming: 'Tap mic to reply',
+  awaiting_amount: 'Say or enter the amount',
+  verifying_amount: 'Verify the amount by voice',
+  awaiting_type: 'Clarify transaction type',
   awaiting_name: 'Naam boliye',
   speaking: 'Mitra is speaking...',
+  saving: 'Saving…',
   success: 'Saved!',
   error: 'Error',
 };
 
 /* ─── Real-time audio waveform ─────────────────────────────── */
-
-function LiveWaveform({ bars, color }: { bars: number[]; color: string }) {
-  return (
-    <div className="flex items-center justify-center gap-[3px] h-14">
-      {bars.map((h, i) => {
-        const heightPx = Math.max(4, Math.min(48, h * 48));
-        return (
-          <div
-            key={i}
-            className={cn('w-1.5 rounded-full transition-[height] duration-75', color)}
-            style={{ height: `${heightPx}px` }}
-          />
-        );
-      })}
-    </div>
-  );
-}
 
 /** Static CSS-animated waveform for AI speaking state */
 function SpeakingWaveform() {
@@ -98,6 +85,38 @@ function DebugRow({ label, value }: { label: string; value: string | undefined |
   );
 }
 
+function RecognitionDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | null }) {
+  return (
+    <>
+      <DebugRow label="Environment" value={debug?.recognitionEnvironment} />
+      <DebugRow label="Language" value={debug?.recognitionLanguage} />
+      <DebugRow label="Recog. settings" value={debug?.recognitionSettings} />
+      <DebugRow label="Result events" value={debug?.resultEventCount?.toString()} />
+      <DebugRow label="Last duration" value={debug?.recognitionDurationMs == null ? undefined : `${debug.recognitionDurationMs} ms`} />
+      <DebugRow label="Termination" value={debug?.terminationReason} />
+      <DebugRow label="Retry reason" value={debug?.retryReason} />
+      {Object.entries(debug?.timings ?? {}).map(([label, ms]) => (
+        <DebugRow key={label} label={label} value={`${ms} ms`} />
+      ))}
+    </>
+  );
+}
+
+function AmountDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | null }) {
+  return (
+    <>
+      <DebugRow label="Number words" value={debug?.numberWords?.join(' · ')} />
+      <DebugRow label="Confidence" value={debug?.recognitionConfidence?.map((score) => score === undefined ? '—' : score.toFixed(2)).join(' · ')} />
+      {debug?.interimAmounts?.map((candidate, index) => (
+        <DebugRow key={index} label="Interim amount" value={`${new Date(candidate.at).toISOString()} · ${candidate.text} · ₹${candidate.amount}${candidate.complete ? '' : ' (partial)'}`} />
+      ))}
+      <DebugRow label="Number scales" value={debug?.numberScales?.join(' · ')} />
+      <DebugRow label="Transaction type" value={debug?.transactionType} />
+      {debug?.amountChanges?.map((change, index) => <DebugRow key={index} label="Amount decision" value={change} />)}
+    </>
+  );
+}
+
 function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: boolean }) {
   const [open, setOpen] = useState(false);
 
@@ -114,24 +133,57 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
 
       {open && (
         <Card className="mt-2 p-3 bg-secondary/30 border-border/50 animate-fade-in">
+          <DebugRow label="Listening turn" value={debug?.recognitionTurn?.toString()} />
+          <RecognitionDebugRows debug={debug} />
+          <DebugRow label="Interim" value={debug?.interimTranscript} />
           <DebugRow label="Raw transcript" value={debug?.rawTranscript} />
-          {debug?.alternatives && debug.alternatives.length > 1 && (
+          {debug?.alternatives && debug.alternatives.length > 0 && (
             <div className="py-0.5">
               <div className="text-xs text-muted-foreground w-28 shrink-0">Alternatives:</div>
               {debug.alternatives.map((alt, i) => (
                 <div key={i} className="text-xs font-mono pl-28 break-all">
-                  [{i}] {alt}
+                  [{i}] {alt}{debug.alternativeAmounts?.[i] && ` · ${debug.alternativeAmounts[i]}`}
                 </div>
               ))}
             </div>
           )}
           <DebugRow label="Normalized" value={debug?.normalizedText} />
+          <AmountDebugRows debug={debug} />
           <DebugRow label="Intent" value={debug?.intent} />
           <DebugRow label="Amount" value={debug?.parsedAmount != null ? `₹${debug.parsedAmount}` : null} />
           <DebugRow label="Party name" value={debug?.detectedPartyName} />
+          <DebugRow label="Turn started in" value={debug?.startedState} />
+          <DebugRow label="Outcome" value={debug?.outcome} />
           <DebugRow label="Conv state" value={debug?.state} />
           <DebugRow label="Mic active" value={micActive ? 'YES' : 'NO'} />
           <DebugRow label="Recog. error" value={debug?.recognitionError} />
+          {debug?.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
+          {debug?.history && debug.history.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <h3 className="text-xs font-semibold">Previous listening turns ({debug.history.length}/10)</h3>
+              {debug.history.map((turn) => (
+                <details key={turn.recognitionTurn} className="rounded border p-2 text-xs">
+                  <summary className="cursor-pointer break-words">
+                    Turn {turn.recognitionTurn} · {turn.startedState} → {turn.state} · {turn.parsedAmount != null && `₹${turn.parsedAmount} · `}{turn.outcome ?? 'No final transcript'}
+                  </summary>
+                  <RecognitionDebugRows debug={turn} />
+                  <DebugRow label="Interim" value={turn.interimTranscript} />
+                  <DebugRow label="Raw transcript" value={turn.rawTranscript} />
+                  <DebugRow label="Normalized" value={turn.normalizedText} />
+                  <AmountDebugRows debug={turn} />
+                  <DebugRow label="Outcome" value={turn.outcome} />
+                  <DebugRow label="Intent" value={turn.intent} />
+                  <DebugRow label="Amount" value={turn.parsedAmount != null ? `₹${turn.parsedAmount}` : null} />
+                  <DebugRow label="Party name" value={turn.detectedPartyName} />
+                  <DebugRow label="Recog. error" value={turn.recognitionError} />
+                  {turn.alternatives?.map((text, index) => (
+                    <DebugRow key={index} label={`Alternative ${index + 1}`} value={turn.alternativeAmounts?.[index] ? `${text} · ${turn.alternativeAmounts[index]}` : text} />
+                  ))}
+                  {turn.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
+                </details>
+              ))}
+            </div>
+          )}
         </Card>
       )}
     </div>
@@ -210,7 +262,7 @@ function MicPermissionCard({
       </div>
 
       <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
-        Embedded preview environments may restrict microphone access. If you're on a
+        Embedded preview environments may restrict microphone access. If you&apos;re on a
         phone, try opening the published website directly in Chrome.
       </p>
 
@@ -247,7 +299,7 @@ function MicPermissionCard({
       )}
 
       <Button size="sm" variant="ghost" onClick={onReset} className="w-full mt-2 text-xs">
-       Dismiss and go back
+       Dismiss
       </Button>
     </Card>
   );
@@ -260,15 +312,28 @@ function PendingCard({
   onConfirm,
   onCancel,
   onEditAmount,
+  onEditName,
   disabled,
+  verificationRequired,
 }: {
   pending: PendingTransaction;
   onConfirm: () => void;
   onCancel: () => void;
   onEditAmount: (amount: number) => void;
+  onEditName: (name: string) => boolean;
   disabled?: boolean;
+  verificationRequired?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameValue, setNameValue] = useState(pending.partyName ?? '');
+  const [invalidName, setInvalidName] = useState(false);
+  const needsName = ['udhaar_given', 'udhaar_repaid'].includes(pending.type) && !pending.partyName;
+
+  const saveName = () => {
+    if (onEditName(nameValue)) setEditingName(false);
+    else setInvalidName(true);
+  };
   const [editValue, setEditValue] = useState(String(pending.amount));
 
   useEffect(() => {
@@ -276,8 +341,8 @@ function PendingCard({
   }, [pending.amount]);
 
   const handleSaveEdit = () => {
-    const num = parseInt(editValue, 10);
-    if (!isNaN(num) && num > 0) {
+    const num = Number(editValue);
+    if (Number.isFinite(num) && num > 0) {
       onEditAmount(num);
       setEditing(false);
     }
@@ -290,6 +355,7 @@ function PendingCard({
           <span className="text-xs font-semibold text-orange uppercase tracking-wide">Amount Missing</span>
           <span className="text-xs text-muted-foreground">{getTxLabel(pending.type)}</span>
         </div>
+        <p className="mb-2 text-sm">Say the full amount, or enter it below.</p>
         <div className="flex items-center gap-2 mb-3">
           <Input
             type="number"
@@ -297,7 +363,6 @@ function PendingCard({
             onChange={(e) => setEditValue(e.target.value)}
             placeholder="Enter amount"
             className="w-32 h-9 text-lg font-bold"
-            autoFocus
           />
           <Button size="sm" onClick={handleSaveEdit} className="h-9" disabled={disabled}>
             <Check className="h-4 w-4 mr-1" />
@@ -360,9 +425,22 @@ function PendingCard({
           </>
         )}
       </div>
-      {pending.partyName && (
+      {editingName ? (
+        <div className="mb-3">
+          <div className="flex gap-2">
+            <Input aria-label="Customer name" value={nameValue} disabled={disabled}
+              onChange={(event) => { setNameValue(event.target.value); setInvalidName(false); }} />
+            <Button onClick={saveName} disabled={disabled}>Set name</Button>
+          </div>
+          {invalidName && <p className="text-xs text-destructive">Enter a customer name.</p>}
+        </div>
+      ) : (pending.partyName || needsName) && (
         <p className="text-sm text-muted-foreground mb-1">
-          Party: <span className="font-medium text-foreground">{pending.partyName}</span>
+          {pending.partyName && <>Party <span className="font-medium text-foreground">{pending.partyName}</span></>}
+          <Button variant="ghost" size="sm" disabled={disabled}
+            onClick={() => { setNameValue(pending.partyName ?? ''); setEditingName(true); }}>
+            {needsName ? 'Enter name' : 'Edit name'}
+          </Button>
         </p>
       )}
       {pending.description && (
@@ -373,7 +451,7 @@ function PendingCard({
           onClick={onConfirm}
           className="flex-1 bg-teal hover:bg-teal/90 text-white"
           size="sm"
-          disabled={disabled}
+          disabled={disabled || verificationRequired || pending.amount <= 0 || needsName || editing || editingName}
         >
           <Check className="h-4 w-4 mr-1.5" />
           Save
@@ -404,48 +482,38 @@ function PendingCard({
 
 /* ─── Main VoiceAssistant ──────────────────────────────────── */
 
-export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
-  const isListening = state.state === 'listening';
+function Transcript({ store }: { store: LiveTranscript }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  useLayoutEffect(() => { snapshot.onCommit?.(); }, [snapshot]);
+  if (!snapshot.text) return null;
+  return (
+    <div className="max-w-md text-center px-4">
+      <p className="text-sm text-foreground/80 italic">&ldquo;{snapshot.text}&rdquo;</p>
+    </div>
+  );
+}
+
+export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistantProps) {
+  const isListening = state.micActive;
   const isProcessing = state.state === 'processing';
   const isSpeaking = state.state === 'speaking';
   const isConfirming = state.state === 'confirming';
-  const isError = state.state === 'error';
+  const isError = !!state.error;
+  const isSaving = state.state === 'saving';
   const isSuccess = state.state === 'success';
   const isAwaitingName = state.state === 'awaiting_name';
   const isMicDenied = state.error === 'mic-denied';
 
-  const micDisabled = isProcessing || isSpeaking;
-  const showPendingCard = state.pendingTransaction !== null && !isSuccess && !isError;
-  const showTextInput = isAwaitingName || !state.supported;
-
-  // Audio waveform for live listening
-  const waveform = useAudioWaveform();
-  const prevListeningRef = useRef(false);
-
-  // Start/stop audio analyser when listening state changes
-  useEffect(() => {
-    const wasListening = prevListeningRef.current;
-    if (isListening && !wasListening) {
-      // Started listening — try to start audio analysis
-      waveform.start();
-    } else if (!isListening && wasListening) {
-      // Stopped listening — release audio resources
-      waveform.stop();
-    }
-    prevListeningRef.current = isListening;
-  }, [isListening, waveform]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => { waveform.stop(); };
-  }, [waveform]);
+  const micDisabled = isProcessing || isSpeaking || isSaving;
+  const showPendingCard = state.pendingTransaction !== null && !isSuccess;
+  const showTextInput = state.state === 'awaiting_type' || !!state.pendingTransaction || !state.supported || isError;
 
   const [showMicHelp, setShowMicHelp] = useState(false);
 
   return (
     <div className="flex flex-col items-center gap-3">
       {/* Status pill */}
-      <div
+      <div role="status"
         className={cn(
           'flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-all',
           isListening && 'bg-primary/10 text-primary',
@@ -464,17 +532,11 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
         {isListening && <Mic className="h-3 w-3" />}
         {isConfirming && <Mic className="h-3 w-3" />}
         {isAwaitingName && <User className="h-3 w-3" />}
-        {STATE_LABELS[state.state]}
+        {state.activating ? 'Activating microphone…' : isListening ? 'Listening…' : isError ? 'Microphone unavailable' : STATE_LABELS[state.state]}
       </div>
 
       {/* Waveform area */}
-      {isListening && (
-        <div className="text-primary">
-          {waveform.isSupported && waveform.isActive
-            ? <LiveWaveform bars={waveform.bars} color="bg-primary" />
-            : <SimpleListeningIndicator />}
-        </div>
-      )}
+      {isListening && <SimpleListeningIndicator />}
       {isSpeaking && <SpeakingWaveform />}
       {isProcessing && (
         <div className="flex items-center gap-2 text-orange h-14">
@@ -501,7 +563,7 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
                     ? 'bg-destructive text-white'
                     : 'gradient-navy text-white hover:scale-105 shadow-lg hover:shadow-xl',
         )}
-        aria-label={isListening ? 'Stop listening' : 'Start speaking'}
+        aria-label={isListening || state.activating ? 'Stop listening' : 'Start speaking'}
       >
         {isListening ? (
           <MicOff className="h-7 w-7" />
@@ -519,12 +581,10 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
       </button>
 
       {/* Live transcript — below mic, above response */}
-      {state.transcript && (isListening || isProcessing) && (
-        <div className="max-w-md text-center px-4 animate-fade-in">
-          <p className="text-sm text-foreground/80 italic">
-            &ldquo;{state.transcript}&rdquo;
-          </p>
-        </div>
+      <Transcript store={liveTranscript} />
+
+      {state.timedOut && (
+        <p className="text-xs text-muted-foreground">Listening paused. Tap the mic to continue.</p>
       )}
 
       {/* Response text */}
@@ -544,7 +604,9 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
             onConfirm={actions.manualConfirm}
             onCancel={actions.manualCancel}
             onEditAmount={actions.manualCorrectAmount}
-            disabled={isSpeaking}
+            onEditName={actions.manualCorrectName}
+            disabled={isSpeaking || isSaving || isProcessing}
+            verificationRequired={state.state === 'verifying_amount'}
           />
         </div>
       )}
@@ -552,8 +614,8 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
       {/* Mic permission denied — friendly card with help */}
       {isError && isMicDenied && (
         <MicPermissionCard
-          onRetry={actions.reset}
-          onReset={actions.reset}
+          onRetry={actions.toggleMic}
+          onReset={actions.dismissError}
           showHelp={showMicHelp}
           onToggleHelp={() => setShowMicHelp(!showMicHelp)}
         />
@@ -565,25 +627,37 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
           <p className="text-sm text-destructive">
             {state.error === 'unsupported'
               ? 'Voice recognition requires Chrome or Edge browser. You can still use manual entry below.'
-              : 'Something went wrong. Please try again.'}
+              : state.error === 'network'
+                ? 'The browser speech service is unavailable. Check your connection and try again.'
+                : 'Microphone or speech recognition could not start. Try again or enter the details below.'}
           </p>
           <Button
             variant="outline"
             size="sm"
-            onClick={actions.reset}
+            onClick={actions.toggleMic}
             className="mt-3"
           >
-            Reset
+            Try again
           </Button>
         </div>
       )}
 
+      {isAwaitingName && state.nameOptions.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2" aria-label="Possible names from speech">
+          {state.nameOptions.map((name) => (
+            <Button key={name} variant="outline" size="sm" onClick={() => actions.manualCorrectName(name)}>
+              {name}
+            </Button>
+          ))}
+        </div>
+      )}
+
       {/* Text input fallback */}
-      {showTextInput && !isError && (
+      {showTextInput && (
         <TextInputFallback
           onSubmit={actions.submitText}
-          placeholder={isAwaitingName ? 'Naam type karein...' : 'Type karein...'}
-          disabled={isSpeaking || isProcessing}
+          placeholder={isAwaitingName ? 'Naam type karein...' : 'Type a command or correction…'}
+          disabled={isSpeaking || isProcessing || isSaving}
         />
       )}
 

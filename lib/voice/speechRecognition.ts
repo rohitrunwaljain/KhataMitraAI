@@ -26,18 +26,81 @@ interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
+  processLocally?: boolean;
+  phrases?: SpeechRecognitionPhraseLike[];
   start(): void;
   stop(): void;
   abort(): void;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onaudioend: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onspeechstart: (() => void) | null;
   onstart: (() => void) | null;
   onend: (() => void) | null;
+  onnomatch: (() => void) | null;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+interface SpeechRecognitionPhraseLike {
+  phrase: string;
+  boost: number;
+}
 
-function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+type LanguagePackStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable';
+
+type SpeechRecognitionConstructor = {
+  new (): SpeechRecognitionLike;
+  available?: (options: { langs: string[]; processLocally: boolean }) => Promise<LanguagePackStatus>;
+  install?: (options: { langs: string[]; processLocally: boolean }) => Promise<boolean>;
+};
+
+function getPhraseConstructor() {
+  return typeof window === 'undefined' ? undefined : (window as unknown as {
+    SpeechRecognitionPhrase?: new (phrase: string, boost: number) => SpeechRecognitionPhraseLike;
+  }).SpeechRecognitionPhrase;
+}
+
+export function supportsRecognitionPhrases(): boolean {
+  const Ctor = getSpeechRecognitionConstructor();
+  if (!Ctor || !getPhraseConstructor()) return false;
+  try {
+    return 'phrases' in new Ctor();
+  } catch {
+    return false;
+  }
+}
+
+export async function getLocalLanguageStatus(lang: string): Promise<LanguagePackStatus> {
+  const Ctor = getSpeechRecognitionConstructor();
+  try {
+    return await Ctor?.available?.({ langs: [lang], processLocally: true }) ?? 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function installLocalLanguage(lang: string): Promise<boolean> {
+  const Ctor = getSpeechRecognitionConstructor();
+  try {
+    return await Ctor?.install?.({ langs: [lang], processLocally: true }) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export interface RecognitionAlternative {
+  transcript: string;
+  confidence?: number;
+}
+
+interface RecognitionOptions {
+  local?: boolean;
+  phrases?: readonly string[];
+  finishOnEnd?: boolean;
+}
+
+export function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
   return (
     (window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor }).SpeechRecognition ||
@@ -51,8 +114,10 @@ export function isSpeechRecognitionSupported(): boolean {
 }
 
 export interface RecognitionCallbacks {
+  onActivity?: (event: string) => void;
   onInterim?: (text: string) => void;
-  onFinal?: (text: string, alternatives?: string[]) => void;
+  onDiagnosticResult?: (alternatives: RecognitionAlternative[]) => void;
+  onFinal?: (text: string, alternatives?: string[], raw?: string, confidence?: (number | undefined)[]) => void;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error: string) => void;
@@ -60,211 +125,114 @@ export interface RecognitionCallbacks {
 
 export class VoiceRecognizer {
   private recognition: SpeechRecognitionLike | null = null;
-  private callbacks: RecognitionCallbacks = {};
-  private active = false;
-  private desiredLang = 'hi-IN';
-  private startRetries = 0;
-  private readonly MAX_RETRIES = 3;
-  private retryTimeout: ReturnType<typeof setTimeout> | null = null;
-
-  constructor(lang: string = 'hi-IN') {
-    this.desiredLang = lang;
-  }
+  constructor(private lang = 'hi-IN') {}
 
   setLanguage(lang: string): void {
-    this.desiredLang = lang;
-    if (this.recognition) {
-      this.recognition.lang = lang;
-    }
+    this.lang = lang;
   }
 
   isSupported(): boolean {
     return isSpeechRecognitionSupported();
   }
 
-  isActive(): boolean {
-    return this.active;
-  }
-
-  /**
-   * Force-reset the active flag. Used before starting to handle cases
-   * where onend didn't fire (Chrome mobile bug), leaving active stuck.
-   */
-  forceReset(): void {
-    if (this.active && this.recognition) {
-      try {
-        this.recognition.abort();
-      } catch {
-        // ignore
-      }
-    }
-    this.active = false;
-  }
-
-  start(callbacks: RecognitionCallbacks): void {
+  start(callbacks: RecognitionCallbacks, options: RecognitionOptions = {}): void {
+    this.abort();
     const Ctor = getSpeechRecognitionConstructor();
     if (!Ctor) {
       callbacks.onError?.('unsupported');
       return;
     }
 
-    // If already active, abort first
-    if (this.active && this.recognition) {
-      try {
-        this.recognition.abort();
-      } catch {
-        // ignore
-      }
-      this.active = false;
-    }
-
-    // Clean up any pending retry
-    if (this.retryTimeout) {
-      clearTimeout(this.retryTimeout);
-      this.retryTimeout = null;
-    }
-
-    this.startRetries = 0;
-    this.callbacks = callbacks;
-    this.doStart(Ctor);
-  }
-
-  /**
-   * Actually create and start a recognition instance.
-   * Includes retry logic for Chrome's "recognition already started" error.
-   */
-  private doStart(Ctor: SpeechRecognitionConstructor): void {
-    this.recognition = new Ctor();
-    this.recognition.lang = this.desiredLang;
-    this.recognition.continuous = false;
-    this.recognition.interimResults = true;
-    this.recognition.maxAlternatives = 5;
-
-    this.recognition.onstart = () => {
-      this.active = true;
-      this.startRetries = 0;
-      this.callbacks.onStart?.();
-    };
-
-    this.recognition.onresult = (event: SpeechRecognitionEventLike) => {
-      let interimText = '';
-      let finalText = '';
-      let alternatives: string[] | undefined;
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          finalText += result[0].transcript;
-          if (result.length > 1) {
-            alternatives = [];
-            for (let j = 0; j < result.length; j++) {
-              const t = result[j].transcript.trim();
-              if (t && !alternatives.includes(t)) {
-                alternatives.push(t);
-              }
-            }
-          }
-        } else {
-          interimText += result[0].transcript;
-        }
-      }
-
-      if (interimText) {
-        this.callbacks.onInterim?.(interimText);
-      }
-      if (finalText) {
-        this.callbacks.onFinal?.(finalText.trim(), alternatives);
-      }
-    };
-
-    this.recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-      this.active = false;
-
-      // Chrome throws "no-speech" when nothing is heard — not a real error
-      if (event.error === 'no-speech') {
-        this.callbacks.onEnd?.();
-        return;
-      }
-
-      // "aborted" is intentional — not an error
-      if (event.error === 'aborted') {
-        return;
-      }
-
-      // "not-allowed" / "service-not-allowed" — permission denied
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        this.callbacks.onError?.(event.error);
-        return;
-      }
-
-      // "audio-capture" — no mic available
-      if (event.error === 'audio-capture') {
-        this.callbacks.onError?.(event.error);
-        return;
-      }
-
-      // "network" — transient, can retry
-      if (event.error === 'network') {
-        this.callbacks.onError?.(event.error);
-        return;
-      }
-
-      // For other errors, notify
-      this.callbacks.onError?.(event.error);
-    };
-
-    this.recognition.onend = () => {
-      this.active = false;
-      this.callbacks.onEnd?.();
-    };
-
     try {
-      this.recognition.start();
-    } catch {
-      // Chrome throws "recognition has already started" if the previous
-      // instance hasn't fully cleaned up. Retry with a delay.
-      if (this.startRetries < this.MAX_RETRIES) {
-        this.startRetries++;
-        // Longer delays: 250ms, 500ms, 750ms
-        const delay = this.startRetries * 250;
-        this.retryTimeout = setTimeout(() => {
-          this.doStart(Ctor);
-        }, delay);
-      } else {
-        this.startRetries = 0;
-        this.callbacks.onError?.('start-failed');
+      const recognition = new Ctor();
+      this.recognition = recognition;
+      recognition.lang = this.lang;
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 5;
+      if (options.local) {
+        if (!('processLocally' in recognition)) {
+          this.abort();
+          callbacks.onError?.('local-not-supported');
+          return;
+        }
+        recognition.processLocally = true;
       }
-    }
-  }
+      if (options.phrases?.length) {
+        const Phrase = getPhraseConstructor();
+        if (!options.local || !Phrase || !('phrases' in recognition)) {
+          this.abort();
+          callbacks.onError?.('phrases-not-supported');
+          return;
+        }
+        recognition.phrases = options.phrases.map((text) => new Phrase(text, 2));
+      }
 
-  stop(): void {
-    if (this.retryTimeout) {
-      clearTimeout(this.retryTimeout);
-      this.retryTimeout = null;
-    }
-    this.startRetries = 0;
-    if (this.recognition && this.active) {
-      try {
-        this.recognition.stop();
-      } catch {
-        // ignore
-      }
+      const current = () => this.recognition === recognition;
+      recognition.onstart = () => {
+        if (current()) callbacks.onStart?.();
+      };
+      recognition.onaudiostart = () => {
+        if (current()) callbacks.onActivity?.('audio-start');
+      };
+      recognition.onspeechstart = () => {
+        if (current()) callbacks.onActivity?.('speech-start');
+      };
+      recognition.onaudioend = () => {
+        if (current()) callbacks.onActivity?.('audio-end');
+      };
+      recognition.onspeechend = () => {
+        if (current()) callbacks.onActivity?.('speech-end');
+      };
+      recognition.onresult = (event) => {
+        if (!current()) return;
+        callbacks.onActivity?.('result-event');
+        const result = event.results[event.resultIndex];
+        if (!result?.[0]) return;
+        const primary = result[0].transcript.trim();
+        if (!primary && !callbacks.onDiagnosticResult) return;
+        if (!result.isFinal) {
+          callbacks.onInterim?.(result[0].transcript);
+          return;
+        }
+        if (!options.finishOnEnd) this.abort();
+        if (callbacks.onDiagnosticResult) {
+          callbacks.onDiagnosticResult(Array.from(result, ({ transcript, confidence }) => ({
+            transcript, confidence: Number.isFinite(confidence) ? confidence : undefined,
+          })));
+        }
+        if (callbacks.onFinal) {
+          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()), result[0].transcript,
+            Array.from(result, ({ confidence }) => Number.isFinite(confidence) ? confidence : undefined));
+        }
+      };
+      recognition.onnomatch = () => {
+        if (current()) callbacks.onActivity?.('browser-no-match');
+      };
+      recognition.onerror = (event) => {
+        if (!current()) return;
+        if (!options.finishOnEnd) this.abort();
+        callbacks.onError?.(event.error);
+      };
+      recognition.onend = () => {
+        if (!current()) return;
+        this.recognition = null;
+        callbacks.onEnd?.();
+      };
+      recognition.start();
+    } catch {
+      this.abort();
+      callbacks.onError?.('start-failed');
     }
   }
 
   abort(): void {
-    if (this.retryTimeout) {
-      clearTimeout(this.retryTimeout);
-      this.retryTimeout = null;
-    }
-    this.startRetries = 0;
-    if (this.recognition && this.active) {
-      try {
-        this.recognition.abort();
-      } catch {
-        // ignore
-      }
-      this.active = false;
+    const recognition = this.recognition;
+    this.recognition = null;
+    try {
+      recognition?.abort();
+    } catch {
+      // The browser may already have released the recognizer.
     }
   }
 }

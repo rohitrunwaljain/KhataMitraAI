@@ -12,7 +12,7 @@ import { TransactionList } from '@/components/transaction-list';
 import { SalesChart } from '@/components/sales-chart';
 import { ManualEntry } from '@/components/manual-entry';
 import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noOutstanding } from '@/lib/i18n/responses';
-import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar } from '@/lib/calculations';
+import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '@/lib/calculations';
 
 export default function AppPage() {
   const { transactions, loading, stats, saveTransaction } = useTransactions();
@@ -30,6 +30,8 @@ export default function AppPage() {
             receipts: s.todayReceipts,
             supplierPayments: s.todaySupplierPayments,
             totalUdhaar: s.totalUdhaarOutstanding,
+            udhaarGiven: s.todayUdhaarGiven,
+            udhaarRepaid: s.todayUdhaarRepaid,
           });
         }
         case 'today_sales': {
@@ -57,7 +59,9 @@ export default function AppPage() {
     [transactions],
   );
 
-  const { state, actions } = useVoice(settings, saveTransaction, getQueryResult);
+  const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
+  const { state, actions, liveTranscript } = useVoice(settings, saveTransaction, getQueryResult, knownNames,
+    (type) => transactions.filter((transaction) => transaction.type === type).slice(0, 30).map(({ amount }) => amount));
 
   return (
     <div className="min-h-screen gradient-mesh">
@@ -103,14 +107,14 @@ export default function AppPage() {
                 AI Munim
               </span>
             </div>
-            <VoiceAssistant state={state} actions={actions} />
+            <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
           </div>
 
           {/* Dashboard Cards */}
           <div className="mb-6">
             <h2 className="text-sm font-semibold text-navy mb-3 flex items-center gap-2">
               <span className="h-5 w-1 rounded-full bg-primary" />
-              Today's Summary
+              Today&apos;s Summary
             </h2>
             <DashboardCards stats={stats} />
           </div>

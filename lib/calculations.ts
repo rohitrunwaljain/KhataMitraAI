@@ -6,6 +6,8 @@ export interface DashboardStats {
   todayExpenses: number;
   todayReceipts: number;
   todaySupplierPayments: number;
+  todayUdhaarGiven: number;
+  todayUdhaarRepaid: number;
   totalUdhaarOutstanding: number;
   todayTransactionCount: number;
   recentTransactions: Transaction[];
@@ -27,6 +29,8 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
   let todayExpenses = 0;
   let todayReceipts = 0;
   let todaySupplierPayments = 0;
+  let todayUdhaarGiven = 0;
+  let todayUdhaarRepaid = 0;
   let todayTransactionCount = 0;
 
   for (const tx of transactions) {
@@ -45,6 +49,12 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
         case 'receipt':
           todayReceipts += tx.amount;
           break;
+        case 'udhaar_given':
+          todayUdhaarGiven += tx.amount;
+          break;
+        case 'udhaar_repaid':
+          todayUdhaarRepaid += tx.amount;
+          break;
         case 'supplier_payment':
           todaySupplierPayments += tx.amount;
           break;
@@ -61,33 +71,38 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
     todayExpenses,
     todayReceipts,
     todaySupplierPayments,
+    todayUdhaarGiven,
+    todayUdhaarRepaid,
     totalUdhaarOutstanding,
     todayTransactionCount,
     recentTransactions,
   };
 }
 
+function normalizeParty(name = ''): string {
+  return name.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getUdhaarBalances(transactions: Transaction[]): Map<string, number> {
+  const balances = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.type !== 'udhaar_given' && tx.type !== 'udhaar_repaid') continue;
+    const key = normalizeParty(tx.partyName);
+    const amount = tx.type === 'udhaar_given' ? tx.amount : -tx.amount;
+    balances.set(key, (balances.get(key) ?? 0) + amount);
+  }
+  return balances;
+}
+
 /** Calculate total outstanding Udhaar across all parties. */
 export function calculateTotalUdhaar(transactions: Transaction[]): number {
-  let total = 0;
-  for (const tx of transactions) {
-    if (tx.type === 'udhaar_given') total += tx.amount;
-    if (tx.type === 'udhaar_repaid') total -= tx.amount;
-  }
-  return Math.max(0, total);
+  return Array.from(getUdhaarBalances(transactions).values())
+    .reduce((total, balance) => total + Math.max(0, balance), 0);
 }
 
 /** Calculate outstanding Udhaar for a specific party by name. */
 export function calculatePartyBalance(transactions: Transaction[], partyName: string): number {
-  let balance = 0;
-  const normalized = partyName.toLowerCase().trim();
-  for (const tx of transactions) {
-    if (tx.partyName && tx.partyName.toLowerCase().trim() === normalized) {
-      if (tx.type === 'udhaar_given') balance += tx.amount;
-      if (tx.type === 'udhaar_repaid') balance -= tx.amount;
-    }
-  }
-  return Math.max(0, balance);
+  return Math.max(0, getUdhaarBalances(transactions).get(normalizeParty(partyName)) ?? 0);
 }
 
 /** Get last N days of sales for charting. */
@@ -122,11 +137,12 @@ export function getSalesByDay(transactions: Transaction[], days: number = 7): { 
 
 /** Get unique party names from transactions. */
 export function getPartyNames(transactions: Transaction[]): string[] {
-  const names = new Set<string>();
-  for (const tx of transactions) {
-    if (tx.partyName) names.add(tx.partyName);
+  const names = new Map<string, string>();
+  for (const { partyName } of transactions) {
+    const key = normalizeParty(partyName);
+    if (partyName && key && !names.has(key)) names.set(key, partyName.trim());
   }
-  return Array.from(names).sort();
+  return Array.from(names.values()).sort();
 }
 
 /** Filter transactions by date range and search query. */

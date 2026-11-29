@@ -12,6 +12,11 @@ import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker, isSpeechSynthesisSupported, type VoiceInfo } from '@/lib/voice/speechSynthesis';
+import { getPartyNames } from '@/lib/calculations';
+import { SarvamSpeechTest } from '@/components/sarvam-speech-test';
+import { NativeSpeechTest } from '@/components/native-speech-test';
+import { IndianAmountTest } from '@/components/indian-amount-test';
+import { CustomerNameTest } from '@/components/customer-name-test';
 import { Logo } from '@/components/logo';
 
 export default function ProfilePage() {
@@ -20,6 +25,10 @@ export default function ProfilePage() {
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [sarvamTestActive, setSarvamTestActive] = useState(false);
+  const [nativeTestActive, setNativeTestActive] = useState(false);
+  const [amountTestActive, setAmountTestActive] = useState(false);
+  const [nameTestActive, setNameTestActive] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<VoiceInfo[]>([]);
 
   useEffect(() => {
@@ -234,7 +243,7 @@ export default function ProfilePage() {
                   variant="outline"
                   size="sm"
                   onClick={handleTestVoice}
-                  disabled={!ttsSupported || testStatus === 'playing'}
+                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive || amountTestActive || nativeTestActive || sarvamTestActive}
                   className="w-full"
                 >
                   {testStatus === 'playing' ? (
@@ -249,6 +258,28 @@ export default function ProfilePage() {
               </div>
             </div>
           </Card>
+
+          <CustomerNameTest
+            knownNames={getPartyNames(transactions)}
+            voicePlaying={testStatus === 'playing' || amountTestActive || nativeTestActive || sarvamTestActive}
+            onActiveChange={setNameTestActive}
+          />
+
+          <IndianAmountTest
+            locale={{ hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN' }[settings.language]}
+            onActiveChange={setAmountTestActive}
+            blocked={nameTestActive || nativeTestActive || testStatus === 'playing' || sarvamTestActive}
+          />
+
+          <NativeSpeechTest
+            blocked={nameTestActive || amountTestActive || testStatus === 'playing' || sarvamTestActive}
+            onActiveChange={setNativeTestActive}
+          />
+
+          <SarvamSpeechTest
+            blocked={nameTestActive || amountTestActive || nativeTestActive || testStatus === 'playing'}
+            onActiveChange={setSarvamTestActive}
+          />
 
           {/* Data Management */}
           <Card className="p-5 mb-4">
@@ -285,7 +316,7 @@ export default function ProfilePage() {
             <div className="flex flex-col items-center text-center">
               <Logo size="md" showText={false} className="mb-3" />
               <h2 className="text-sm font-bold text-navy">KhataMitra AI</h2>
-              <p className="text-xs text-muted-foreground mt-1">India's Voice-First Khata Book</p>
+              <p className="text-xs text-muted-foreground mt-1">India&apos;s Voice-First Khata Book</p>
               <p className="text-[10px] text-muted-foreground mt-2">
                 Dukaan Aap Sambhalo, Hisaab KhataMitra Sambhale!
               </p>

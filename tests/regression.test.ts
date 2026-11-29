@@ -213,3 +213,81 @@ describe('Regression: Missing party name template', () => {
     assert.ok(resp.text.includes('udhaar'), 'should mention udhaar');
   });
 });
+
+it('asks for a repeat when Chrome gives a time-like number transcript', () => {
+  assert.equal(parseCommand('5:3000 रुपये की बिक्री').transaction?.amountAmbiguous, true);
+  assert.equal(parseCommand('५:३००० रुपये').correctionAmbiguous, true);
+});
+
+it('parses Marathi numbers with transaction vocabulary', () => {
+  for (const [transcript, type, amount] of [
+    ['आज साडे पाच हजार रुपये विक्री झाली', 'sale', 5500],
+    ['आज दीड हजार रुपये खरेदी केली', 'purchase', 1500],
+    ['पाचशे रुपये उधारी परत मिळाली', 'udhaar_repaid', 500],
+  ] as const) {
+    const result = parseCommand(transcript);
+    assert.equal(result.transaction?.type, type);
+    assert.equal(result.transaction?.amount, amount);
+  }
+});
+
+it('retains the amount in contextual credit transcripts with missing direction', () => {
+  for (const transcript of [
+    'ढाई हजार रुपए की उधर', 'ढाई हजार रुपये का ऊधार', 'dhai hazaar rupaye ka udar',
+    'dhai hazaar udhar', '2500 udhaar',
+  ]) {
+    const result = parseCommand(transcript);
+    assert.equal(result.intent, 'clarify_type', transcript);
+    assert.equal(result.amount, 2500, transcript);
+    assert.equal(result.creditDirectionUnclear, true, transcript);
+  }
+  assert.equal(parseCommand('वह उधर गया').intent, 'unknown');
+  assert.equal(parseCommand('500 रुपये उधर भेजो').creditDirectionUnclear, undefined);
+  assert.equal(parseCommand('ढाई हजार रुपए की उधर दिए').transaction?.type, 'udhaar_given');
+  assert.equal(parseCommand('ढाई हजार रुपए की उधर वापस मिली').transaction?.type, 'udhaar_repaid');
+});
+
+it('matches common Hindi transaction transcript variants by category', () => {
+  for (const [transcript, type] of [
+    ['500 रुपए की बिकरी', 'sale'],
+    ['500 रुपए की खरिदी', 'purchase'],
+    ['500 रुपए का खरचा', 'expense'],
+    ['500 रुपए पेमेंट मिला', 'receipt'],
+    ['500 रुपए सप्लायर पेमेंट', 'supplier_payment'],
+    ['500 rupaye udar diye', 'udhaar_given'],
+    ['500 rupaye udar wapis mile', 'udhaar_repaid'],
+  ]) {
+    const result = parseCommand(transcript);
+    assert.equal(result.transaction?.type, type, transcript);
+    assert.equal(result.transaction?.amount, 500, transcript);
+  }
+});
+
+it('preserves Indian denominations across Hindi, English and mixed numeric transcripts', () => {
+  const cases = [
+    [1500, 'ek hazaar paanch sau', 'एक हजार पाँच सौ', 'one thousand five hundred', '1 हजार 5 सौ'],
+    [2500, 'do hazaar paanch sau', 'दो हजार पाँच सौ', 'two thousand five hundred', '2 हजार ५ सौ'],
+    [3500, 'teen hazaar paanch sau', 'तीन हजार पाँच सौ', 'three thousand five hundred', '3 हजार 5 सौ'],
+    [4500, 'chaar hazaar paanch sau', 'चार हजार पाँच सौ', 'four thousand five hundred', '४ hazaar 5 sau'],
+    [5500, 'paanch hazaar paanch sau', 'पाँच हजार पाँच सौ', 'five thousand five hundred', '5 हजार ५ सौ'],
+    [2500, 'dhai hazaar', 'ढाई हजार', '2.5 thousand'],
+    [1500, 'dedh hazaar', 'डेढ़ हजार', '1.5 thousand'],
+    [3500, 'saadhe teen hazaar', 'साढ़े तीन हज़ार', 'साढ़े 3 हजार', '3.5 thousand'],
+    [31500, 'iktees hazaar paanch sau', 'इकतीस हजार पाँच सौ', 'thirty one thousand five hundred', '31 हजार 5 सौ'],
+    [200500, 'do lakh paanch sau', 'दो लाख पाँच सौ', 'two lakh five hundred', '2 लाख 5 सौ'],
+  ] as const;
+  for (const [expected, ...forms] of cases) {
+    for (const form of forms) assert.equal(extractAmount(form), expected, form);
+  }
+});
+
+it('rejects split numbers, combined coefficients and repeated or ascending scales', () => {
+  for (const transcript of [
+    'do teen hazaar paanch sau', 'तीन एक हजार पाँच सौ',
+    'दो हजार और फिर पाँच', 'do hazaar paanch lakh', 'do hazaar teen hazaar',
+    'दो हजार पचास सौ', '5:3000',
+  ]) {
+    assert.equal(extractAmount(transcript), null, transcript);
+    assert.equal(parseCommand(`${transcript} रुपये की बिक्री`).transaction?.amountAmbiguous, true, transcript);
+  }
+});

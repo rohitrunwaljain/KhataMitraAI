@@ -70,8 +70,8 @@ test('Spoken: "saadhe paanch hazaar" → 5500', () => {
   assertEqual(extractAmount('saadhe paanch hazaar'), 5500, 'saadhe paanch hazaar');
 });
 
-test('Spoken: "saadhe paanch" → 5500', () => {
-  assertEqual(extractAmount('saadhe paanch'), 5500, 'saadhe paanch alone');
+test('Spoken: "saadhe paanch" requires a scale', () => {
+  assertEqual(extractAmount('saadhe paanch'), null, 'requires scale');
 });
 
 test('Spoken: "dedh hazaar" → 1500', () => {
@@ -82,12 +82,12 @@ test('Spoken: "dhai hazaar" → 2500', () => {
   assertEqual(extractAmount('dhai hazaar'), 2500, 'dhai hazaar');
 });
 
-test('Spoken: "dedh" → 1500', () => {
-  assertEqual(extractAmount('dedh'), 1500, 'dedh alone');
+test('Spoken: "dedh" requires a scale', () => {
+  assertEqual(extractAmount('dedh'), null, 'requires scale');
 });
 
-test('Spoken: "dhai" → 2500', () => {
-  assertEqual(extractAmount('dhai'), 2500, 'dhai alone');
+test('Spoken: "dhai" requires a scale', () => {
+  assertEqual(extractAmount('dhai'), null, 'requires scale');
 });
 
 test('Spoken: "ek lakh" → 100000', () => {
