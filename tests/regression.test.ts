@@ -262,3 +262,32 @@ it('matches common Hindi transaction transcript variants by category', () => {
     assert.equal(result.transaction?.amount, 500, transcript);
   }
 });
+
+it('preserves Indian denominations across Hindi, English and mixed numeric transcripts', () => {
+  const cases = [
+    [1500, 'ek hazaar paanch sau', 'एक हजार पाँच सौ', 'one thousand five hundred', '1 हजार 5 सौ'],
+    [2500, 'do hazaar paanch sau', 'दो हजार पाँच सौ', 'two thousand five hundred', '2 हजार ५ सौ'],
+    [3500, 'teen hazaar paanch sau', 'तीन हजार पाँच सौ', 'three thousand five hundred', '3 हजार 5 सौ'],
+    [4500, 'chaar hazaar paanch sau', 'चार हजार पाँच सौ', 'four thousand five hundred', '४ hazaar 5 sau'],
+    [5500, 'paanch hazaar paanch sau', 'पाँच हजार पाँच सौ', 'five thousand five hundred', '5 हजार ५ सौ'],
+    [2500, 'dhai hazaar', 'ढाई हजार', '2.5 thousand'],
+    [1500, 'dedh hazaar', 'डेढ़ हजार', '1.5 thousand'],
+    [3500, 'saadhe teen hazaar', 'साढ़े तीन हज़ार', 'साढ़े 3 हजार', '3.5 thousand'],
+    [31500, 'iktees hazaar paanch sau', 'इकतीस हजार पाँच सौ', 'thirty one thousand five hundred', '31 हजार 5 सौ'],
+    [200500, 'do lakh paanch sau', 'दो लाख पाँच सौ', 'two lakh five hundred', '2 लाख 5 सौ'],
+  ] as const;
+  for (const [expected, ...forms] of cases) {
+    for (const form of forms) assert.equal(extractAmount(form), expected, form);
+  }
+});
+
+it('rejects split numbers, combined coefficients and repeated or ascending scales', () => {
+  for (const transcript of [
+    'do teen hazaar paanch sau', 'तीन एक हजार पाँच सौ',
+    'दो हजार और फिर पाँच', 'do hazaar paanch lakh', 'do hazaar teen hazaar',
+    'दो हजार पचास सौ', '5:3000',
+  ]) {
+    assert.equal(extractAmount(transcript), null, transcript);
+    assert.equal(parseCommand(`${transcript} रुपये की बिक्री`).transaction?.amountAmbiguous, true, transcript);
+  }
+});

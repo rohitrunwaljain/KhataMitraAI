@@ -423,3 +423,60 @@ test('unclassified amount survives a type-only follow-up and still requires conf
   assert.equal(machine.getPending()?.amount, 500);
   assert.equal(saved.length, 0);
 });
+
+test('scale conflict is spoken and the original transcript is kept through clarification and confirmation', async () => {
+  const { machine, finish, saved, spoken } = conversation();
+  const primary = 'Ramesh ko do lakh paanch sau udhaar diye';
+  const alternatives = [primary, 'Ramesh ko do hazaar paanch sau udhaar diye'];
+  machine.beginListeningTurn(1, 'hi-IN');
+  machine.handleTranscript(primary, alternatives, ' Ramesh ko do lakh paanch sau udhaar diye ');
+  assert.match(spoken(), /2500 रुपये या 200500 रुपये/);
+  finish();
+  machine.beginListeningTurn(2, 'hi-IN');
+  machine.handleTranscript('haan');
+  assert.equal(saved.length, 0);
+  if (machine.getState() === 'speaking') finish();
+  machine.beginListeningTurn(3, 'hi-IN');
+  machine.handleTranscript('Nahi, do hazaar paanch sau.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 2500);
+  machine.beginListeningTurn(4, 'hi-IN');
+  const original = machine.getLastDebug()?.history?.find((turn) => turn.recognitionTurn === 1);
+  assert.equal(original?.rawTranscript, ' Ramesh ko do lakh paanch sau udhaar diye ');
+  assert.deepEqual(original?.alternatives, alternatives);
+  assert.deepEqual(original?.numberWords, ['do', 'paanch']);
+  assert.deepEqual(original?.numberScales, ['lakh', 'sau']);
+  assert.equal(original?.transactionType, 'udhaar_given');
+  assert.match(original?.amountChanges?.[0] ?? '', /conflicting/);
+  assert.match(machine.getLastDebug()?.history?.[0].amountChanges?.[0] ?? '', /₹2500/);
+  machine.handleTranscript('haan');
+  await Promise.resolve();
+  assert.equal(saved[0]?.amount, 2500);
+  assert.equal(saved[0]?.partyName, 'Ramesh');
+  for (let turn = 5; turn <= 15; turn++) machine.beginListeningTurn(turn, 'hi-IN');
+  assert.deepEqual(machine.getLastDebug()?.history?.map((turn) => turn.recognitionTurn),
+    [14, 13, 12, 11, 10, 9, 8, 7, 6, 5]);
+});
+
+test('natural correction commands keep the existing customer and prevent saving an invalidated amount', () => {
+  const { machine, finish, saved } = conversation();
+  machine.handleTranscript('Ramesh ko 31500 udhaar diya');
+  finish();
+  machine.handleTranscript('Amount galat hai.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 0);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('Amount dhai hazaar hai.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 2500);
+  machine.handleTranscript('Phir se amount likho.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 0);
+  machine.handleTranscript('Nahi, teen hazaar paanch sau.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 3500);
+  assert.equal(machine.getPending()?.partyName, 'Ramesh');
+  assert.equal(machine.getPending()?.type, 'udhaar_given');
+  assert.equal(saved.length, 0);
+});

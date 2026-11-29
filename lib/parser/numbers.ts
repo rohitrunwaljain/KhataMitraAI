@@ -224,7 +224,7 @@ const DEVANAGARI_NUMBER_WORDS: Record<string, number> = {
   'छह': 6, 'सहा': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'नऊ': 9, 'दस': 10,
   'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15,
   'सोलह': 16, 'सत्रह': 17, 'अठारह': 18, 'उन्नीस': 19, 'बीस': 20,
-  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
+  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'इकतीस': 31, 'इकत्तीस': 31, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
 };
 
 const DEVANAGARI_MULTIPLIERS: Record<string, number> = {
@@ -276,9 +276,9 @@ function matchFractional(rule: FractionalRule, tokens: string[], index: number) 
   const directScale = lookupMultiplier(next);
   const base = lookupNumberWord(next);
   const scale = lookupMultiplier(tokens[index + 2]);
-  if (directScale !== null) return { value: Math.round(rule.compute(1) * directScale), consumed: 2 };
+  if (directScale !== null) return { value: Math.round(rule.compute(1) * directScale), consumed: 2, scale: directScale };
   if (rule.implicitBase === undefined && base !== null && Number.isInteger(base) && scale !== null) {
-    return { value: Math.round(rule.compute(base) * scale), consumed: 3 };
+    return { value: Math.round(rule.compute(base) * scale), consumed: 3, scale };
   }
   return null;
 }
@@ -332,6 +332,7 @@ function parseSpokenNumber(tokens: string[]): number | null {
 
   let total = 0;
   let current = 0;
+  let lastScale = Infinity;
   let found = false;
   let i = 0;
 
@@ -341,7 +342,8 @@ function parseSpokenNumber(tokens: string[]): number | null {
     const rule = FRACTION_BY_TOKEN.get(token);
     if (rule) {
       const frac = matchFractional(rule, tokens, i);
-      if (!frac || current > 0) return null;
+      if (!frac || current > 0 || frac.scale >= lastScale || frac.value >= lastScale) return null;
+      lastScale = frac.scale;
       total += frac.value;
       found = true;
       i += frac.consumed;
@@ -351,13 +353,14 @@ function parseSpokenNumber(tokens: string[]): number | null {
     // 2. Check if it's a number word
     const wordValue = lookupNumberWord(token);
     if (wordValue !== null) {
+      if (current > 0) return null;
       // English tens + ones compound: "twenty five" → 25
       if (
         ENGLISH_TENS.includes(token) &&
         i + 1 < tokens.length
       ) {
         const nextVal = lookupNumberWord(tokens[i + 1]);
-        if (nextVal !== null && nextVal < 10) {
+        if (nextVal !== null && nextVal > 0 && nextVal < 10) {
           current += wordValue + nextVal;
           found = true;
           i += 2;
@@ -375,7 +378,10 @@ function parseSpokenNumber(tokens: string[]): number | null {
     const multValue = lookupMultiplier(token);
     if (multValue !== null) {
       if (current === 0) current = 1;
-      total += current * multValue;
+      const scaled = current * multValue;
+      if (multValue >= lastScale || scaled >= lastScale) return null;
+      total += scaled;
+      lastScale = multValue;
       current = 0;
       found = true;
       i++;
@@ -385,14 +391,14 @@ function parseSpokenNumber(tokens: string[]): number | null {
     // 4. Unknown token — stop if we've found something, skip if not
     if (found) {
       // A later scale or fractional marker indicates a split compound.
-      if (tokens.slice(i + 1).some((part) => lookupMultiplier(part) !== null || FRACTION_BY_TOKEN.has(part) || isNumericToken(part))) return null;
+      if (tokens.slice(i + 1).some((part) => lookupMultiplier(part) !== null || FRACTION_BY_TOKEN.has(part) || lookupNumberWord(part) !== null)) return null;
       break;
     }
     i++;
   }
 
   total += current;
-  return found ? total : null;
+  return found && current < lastScale && total <= Number.MAX_SAFE_INTEGER ? total : null;
 }
 
 // ─── Amount extraction with ambiguity detection ─────────────────────────────
@@ -439,7 +445,7 @@ export function extractAmountDetailed(text: string): AmountExtraction | null {
 
   const value = parseSpokenNumber(tokens);
   if (value !== null && value > 0) return { value, matchedText: '', ambiguous: false };
-  if (tokens.some((token) => FRACTION_BY_TOKEN.has(token) || lookupMultiplier(token) !== null || isNumericToken(token))) {
+  if (tokens.some((token) => FRACTION_BY_TOKEN.has(token) || lookupMultiplier(token) !== null || lookupNumberWord(token) !== null)) {
     return { value: 0, matchedText: '', ambiguous: true };
   }
   return null;
@@ -452,4 +458,19 @@ export function isAmountReply(text: string): boolean {
     lookupNumberWord(word) !== null || lookupMultiplier(word) !== null ||
     FRACTION_BY_TOKEN.has(word) || /^(?:rupay[ea]?|rupees?|रुपये|रुपए|रुपया)$/u.test(word)
   ));
+}
+
+/** Report the number tokens considered by the parser without changing their scale. */
+export function describeAmountTokens(text: string) {
+  const tokens = normalizeAmountText(text).split(' ');
+  return {
+    numberWords: tokens.filter((token) => lookupNumberWord(token) !== null || FRACTION_BY_TOKEN.has(token)),
+    numberScales: tokens.filter((token) => lookupMultiplier(token) !== null),
+  };
+}
+
+export function stripAmountCorrection(text: string): string {
+  return text.replace(/^(?:nahi|nahin|नहीं|नही|no)[\s,]+/u, '')
+    .replace(/^(?:amount|अमाउंट|रकम|रक़म)[\s,:]+/u, '')
+    .replace(/(?: +(?:hai|है))[।.!?]*$/u, '');
 }

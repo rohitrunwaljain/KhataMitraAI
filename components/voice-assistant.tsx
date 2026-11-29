@@ -100,6 +100,17 @@ function RecognitionDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | 
   );
 }
 
+function AmountDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | null }) {
+  return (
+    <>
+      <DebugRow label="Number words" value={debug?.numberWords?.join(' · ')} />
+      <DebugRow label="Number scales" value={debug?.numberScales?.join(' · ')} />
+      <DebugRow label="Transaction type" value={debug?.transactionType} />
+      {debug?.amountChanges?.map((change, index) => <DebugRow key={index} label="Amount decision" value={change} />)}
+    </>
+  );
+}
+
 function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: boolean }) {
   const [open, setOpen] = useState(false);
 
@@ -131,6 +142,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
             </div>
           )}
           <DebugRow label="Normalized" value={debug?.normalizedText} />
+          <AmountDebugRows debug={debug} />
           <DebugRow label="Intent" value={debug?.intent} />
           <DebugRow label="Amount" value={debug?.parsedAmount != null ? `₹${debug.parsedAmount}` : null} />
           <DebugRow label="Party name" value={debug?.detectedPartyName} />
@@ -142,7 +154,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
           {debug?.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
           {debug?.history && debug.history.length > 0 && (
             <div className="mt-3 space-y-2">
-              <h3 className="text-xs font-semibold">Previous listening turns ({debug.history.length}/8)</h3>
+              <h3 className="text-xs font-semibold">Previous listening turns ({debug.history.length}/10)</h3>
               {debug.history.map((turn) => (
                 <details key={turn.recognitionTurn} className="rounded border p-2 text-xs">
                   <summary className="cursor-pointer break-words">
@@ -152,6 +164,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
                   <DebugRow label="Interim" value={turn.interimTranscript} />
                   <DebugRow label="Raw transcript" value={turn.rawTranscript} />
                   <DebugRow label="Normalized" value={turn.normalizedText} />
+                  <AmountDebugRows debug={turn} />
                   <DebugRow label="Outcome" value={turn.outcome} />
                   <DebugRow label="Intent" value={turn.intent} />
                   <DebugRow label="Amount" value={turn.parsedAmount != null ? `₹${turn.parsedAmount}` : null} />

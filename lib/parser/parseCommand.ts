@@ -1,5 +1,5 @@
 import type { TransactionType, PaymentMethod } from '../types';
-import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply } from './numbers';
+import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply, stripAmountCorrection } from './numbers';
 import {
   TYPE_KEYWORDS,
   CONFIRM_KEYWORDS,
@@ -13,6 +13,7 @@ export type ParseIntent =
   | 'cancel'
   | 'correct'
   | 'query'
+  | 'repeat_amount'
   | 'clarify_type'
   | 'unknown';
 
@@ -192,6 +193,15 @@ export function parseCommand(text: string): ParseResult {
 
   if (!normalized) {
     return { intent: 'unknown', raw };
+  }
+
+  if (/^(?:(?:amount|amont|अमाउंट|रकम) +(?:galat|गलत)(?: +(?:hai|है))?|(?:phir se|फिर से) +(?:amount|अमाउंट|रकम) +(?:likho|लिखो))[।.!?]*$/u.test(normalized)) {
+    return { intent: 'repeat_amount', raw };
+  }
+  const correction = stripAmountCorrection(normalized);
+  if (correction !== normalized && isAmountReply(correction)) {
+    const detail = extractAmountDetailed(correction);
+    if (detail) return { intent: 'correct', correctedAmount: detail.value, correctionAmbiguous: detail.ambiguous, raw };
   }
 
   const wordCount = normalized.split(/\s+/).length;

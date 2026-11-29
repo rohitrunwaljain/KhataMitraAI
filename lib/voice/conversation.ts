@@ -13,7 +13,7 @@ import {
   type ResponseTemplate,
 } from '../i18n/responses';
 import { normalizeNameText, stripNamePhrase } from './customerName';
-import { extractAmountDetailed, isAmountReply, normalizeAmountText } from '../parser/numbers';
+import { describeAmountTokens, extractAmountDetailed, isAmountReply, normalizeAmountText, stripAmountCorrection } from '../parser/numbers';
 import { buildDescription, normalize, parseCommand, type ParseResult } from '../parser/parseCommand';
 
 /**
@@ -90,6 +90,10 @@ export interface DebugInfo {
   retryReason?: string;
   startedState?: ConversationState;
   outcome?: string;
+  numberWords?: string[];
+  numberScales?: string[];
+  transactionType?: TransactionType;
+  amountChanges?: string[];
   history?: readonly Omit<DebugInfo, 'history'>[];
   alternatives?: string[];
   alternativeAmounts?: (string | undefined)[];
@@ -225,8 +229,8 @@ export class ConversationMachine {
 
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript): boolean {
     if (this.isBusy() || this.disposed) return false;
-    if (this.restingState() === 'awaiting_name') {
-      this.captureName(transcript, alternatives);
+    if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(transcript)) {
+      this.captureName(transcript, alternatives, raw);
       return true;
     }
     if (this.isEcho(transcript)) {
@@ -248,6 +252,24 @@ export class ConversationMachine {
       this.finalReceivedAt = undefined;
     }
     this.config.onInterpreted?.();
+  }
+
+  private isAmountCorrection(text: string): boolean {
+    const normalized = normalize(text);
+    const reply = stripAmountCorrection(normalized);
+    return (reply !== normalized && isAmountReply(reply)) || parseCommand(text).intent === 'repeat_amount';
+  }
+
+  private requestNewAmount(response: ResponseTemplate, reason: string): void {
+    const pending = this.pending!;
+    this.needsAmount = true;
+    this.pending = { ...pending, amount: 0 };
+    this.recordAmountChange(pending.amount > 0 ? `${reason} (previous amount ₹${pending.amount})` : reason);
+    this.retry(response);
+  }
+
+  private recordAmountChange(change: string): void {
+    this.updateDebug({ amountChanges: [...(this.lastDebug?.amountChanges ?? []), change] });
   }
 
   private process(transcript: string, alternatives?: string[], raw = transcript): void {
@@ -290,23 +312,30 @@ export class ConversationMachine {
       if (completeReply) primary = completeReply;
     }
     const primaryAmount = primary.transaction?.amount ?? primary.correctedAmount ?? primary.amount;
-    const amountConflict = primaryAmount != null && primaryAmount > 0 && alternativesParsed.some((alt) => {
-      const targetType = primary.transaction?.type ?? (primary.intent === 'correct' ? this.pending?.type : undefined);
-      const sameType = targetType !== undefined && alt.transaction?.type === targetType;
-      if (!sameType && alt.intent !== 'correct' && primary.intent !== 'clarify_type' && alt.intent !== 'clarify_type') return false;
+    const conflictingAmounts = new Set<number>();
+    if (primaryAmount != null && primaryAmount > 0) conflictingAmounts.add(primaryAmount);
+    let ambiguousAlternative = false;
+    for (const alt of alternativesParsed) {
       const amount = alt.transaction?.amount ?? alt.correctedAmount ?? alt.amount;
-      if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) {
-        return !extractAmountDetailed(alt.raw)?.alternatives?.includes(String(primaryAmount));
-      }
-      return amount != null && amount > 0 && amount !== primaryAmount;
-    });
+      if (amount && !alt.transaction?.amountAmbiguous && !alt.correctionAmbiguous) conflictingAmounts.add(amount);
+      if ((alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) && primaryAmount &&
+          !extractAmountDetailed(alt.raw)?.alternatives?.includes(String(primaryAmount))) ambiguousAlternative = true;
+    }
+    const amountConflict = conflictingAmounts.size > 1 || ambiguousAlternative;
+    const choices = [...conflictingAmounts].sort((a, b) => a - b);
+    const clarification = amountConflict && choices.length === 2 && !this.marathi
+      ? {
+        text: `Mitra, ₹${choices[0].toLocaleString('en-IN')} ya ₹${choices[1].toLocaleString('en-IN')}? Poora amount boliye.`,
+        speech: `मित्र, ${choices[0]} रुपये या ${choices[1]} रुपये? पूरी रकम फिर से बोलिए।`,
+      } : repeatAmount();
     const needsRepeat = !!(primary.transaction?.amountAmbiguous || primary.correctionAmbiguous || amountConflict);
     const reply = normalize(transcript).replace(/[।.!]+$/u, '');
     const explicitConfirm = EXPLICIT_CONFIRMATION.test(reply)
       || (this.marathi && /^(?:हो(?:[ ,]+(?:सेव्ह करा|नोंद करा))?|सेव्ह करा|नोंद करा)$/u.test(reply));
     this.interpreted();
     this.updateDebug({
-      rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(transcript),
+      rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(raw),
+      ...describeAmountTokens(raw), transactionType: primary.transaction?.type ?? this.pending?.type,
       alternativeAmounts: alternativesParsed.map((alt) => {
         if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) return 'amount unclear';
         const amount = alt.transaction?.amount ?? alt.correctedAmount ?? alt.amount;
@@ -316,6 +345,7 @@ export class ConversationMachine {
       detectedPartyName: primary.transaction?.partyName,
     });
     if (needsRepeat) this.updateDebug({
+      amountChanges: [amountConflict ? 'Clarification requested after conflicting recognition alternatives' : 'Clarification requested for incomplete or ambiguous amount'],
       outcome: amountConflict ? 'Alternatives disagree on amount; repeat requested' : 'Incomplete or ambiguous amount; repeat requested',
     });
     if (primary.intent === 'cancel') {
@@ -324,7 +354,7 @@ export class ConversationMachine {
       return;
     }
     if (this.typeDraft) {
-      this.resolveType(primary, alternativesParsed);
+      this.resolveType(primary, alternativesParsed, needsRepeat ? clarification : undefined);
       return;
     }
     if (!this.pending && (primary.intent === 'clarify_type' ||
@@ -340,11 +370,16 @@ export class ConversationMachine {
       return;
     }
     if (explicitConfirm && previous === 'confirming' && !this.needsAmount) {
-      this.manualConfirm();
+      if (needsRepeat) this.requestNewAmount(clarification, 'Confirmation alternatives disagreed on the amount');
+      else this.manualConfirm();
       return;
     }
     this.setState('processing', { transcript });
     switch (primary.intent) {
+      case 'repeat_amount':
+        if (this.pending) this.requestNewAmount(repeatAmount(), 'Merchant requested a fresh amount');
+        else this.retry(unclear());
+        break;
       case 'record': {
         const transaction = primary.transaction!;
         if (this.isAwaitingAmount()) {
@@ -355,17 +390,15 @@ export class ConversationMachine {
           }
           break;
         }
-        this.handleRecordIntent(needsRepeat ? { ...transaction, amount: 0, amountAmbiguous: true } : transaction);
+        this.handleRecordIntent(needsRepeat ? { ...transaction, amount: 0, amountAmbiguous: true } : transaction, needsRepeat ? clarification : undefined);
         break;
       }
       case 'correct':
         if (this.pending) {
           if (needsRepeat) {
-            this.needsAmount = true;
-            this.pending = { ...this.pending, amount: 0 };
-            this.retry(repeatAmount());
+            this.requestNewAmount(clarification, 'Pending amount cleared until clarified');
           } else if (this.needsAmount && !isAmountReply(primary.raw) &&
-            !isAmountReply(normalize(primary.raw).replace(/^(?:nahi|nahin|नहीं|नही|no)[ ,]+/u, ''))) {
+            !isAmountReply(stripAmountCorrection(normalize(primary.raw)))) {
             this.updateDebug({ outcome: 'Expected a complete standalone amount' });
             this.retry(repeatAmount());
           } else {
@@ -394,7 +427,7 @@ export class ConversationMachine {
     else this.speak(response, 'awaiting_type', true);
   }
 
-  private resolveType(primary: ParseResult, alternatives: ParseResult[]): void {
+  private resolveType(primary: ParseResult, alternatives: ParseResult[], clarification?: ResponseTemplate): void {
     const draft = this.typeDraft!;
     const transaction = primary.transaction;
     const reply = normalize(primary.raw).replace(/[।.!?]+$/u, '');
@@ -409,7 +442,7 @@ export class ConversationMachine {
       return;
     }
     const hasDifferentAmount = !!(draft.amount && transaction?.amount && draft.amount !== transaction.amount);
-    const amountAmbiguous = transaction?.amountAmbiguous || hasDifferentAmount
+    const amountAmbiguous = !!clarification || transaction?.amountAmbiguous || hasDifferentAmount
       || alternatives.some((alt) => alt.transaction?.amountAmbiguous ||
         (!!alt.transaction?.amount && alt.transaction.amount !== (draft.amount ?? transaction?.amount)));
     const amount = amountAmbiguous ? 0 : draft.amount ?? transaction?.amount ?? 0;
@@ -419,12 +452,12 @@ export class ConversationMachine {
       description: buildDescription(type, amount, reply),
       partyName: transaction?.partyName ?? draft.partyName,
       paymentMethod: transaction?.paymentMethod ?? draft.paymentMethod,
-    });
+    }, clarification);
   }
 
-  private captureName(transcript: string, alternatives: readonly string[] = []): void {
+  private captureName(transcript: string, alternatives: readonly string[] = [], raw = transcript): void {
     this.updateDebug({
-      rawTranscript: transcript, alternatives: [...alternatives], normalizedText: normalize(transcript),
+      rawTranscript: raw, alternatives: [...alternatives], normalizedText: normalize(transcript),
       intent: 'awaiting_name', detectedPartyName: undefined,
     });
     if (NAME_CANCEL.test(normalize(transcript)) || (this.marathi && /^(?:नाही|रद्द करा)[।.!]*$/u.test(normalize(transcript)))) {
@@ -509,7 +542,7 @@ export class ConversationMachine {
     this.nameOptions = [];
   }
 
-  private handleRecordIntent(tx: ParsedTransaction): void {
+  private handleRecordIntent(tx: ParsedTransaction, clarification?: ResponseTemplate): void {
     this.clearNameCapture();
     this.unclearCount = 0;
     this.needsAmount = tx.amount === 0 || !!tx.amountAmbiguous;
@@ -518,7 +551,7 @@ export class ConversationMachine {
       description: tx.description, partyName: tx.partyName, paymentMethod: tx.paymentMethod,
     };
     if (!tx.amountAmbiguous) this.updateDebug({ outcome: tx.amount > 0 ? 'Amount parsed; confirmation required' : 'Amount missing' });
-    this.promptPending();
+    this.promptPending(clarification);
   }
 
   private promptPending(clarification?: ResponseTemplate): void {
@@ -574,7 +607,10 @@ export class ConversationMachine {
 
   private applyAmount(amount: number): void {
     if (!this.pending || !Number.isFinite(amount) || amount <= 0) return;
+    const previous = this.pending.amount;
     this.pending = { ...this.pending, amount };
+    this.recordAmountChange(previous > 0 ? `Amount corrected from ₹${previous} to ₹${amount}` : `Amount supplied: ₹${amount}`);
+    this.updateDebug({ outcome: 'Amount updated; confirmation required', transactionType: this.pending.type });
     this.needsAmount = false;
     this.unclearCount = 0;
     const response = this.requiresName() ? undefined
@@ -646,7 +682,7 @@ export class ConversationMachine {
 
   handleTextInput(text: string): void {
     if (!text.trim() || this.isBusy() || this.disposed) return;
-    if (this.restingState() === 'awaiting_name') {
+    if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(text)) {
       if (NAME_CANCEL.test(normalize(text))) this.manualCancel();
       else if (!this.manualCorrectName(text)) this.nameCaptureFailed();
       return;
@@ -660,7 +696,7 @@ export class ConversationMachine {
     let history = previous?.history ?? [];
     if (previous?.recognitionTurn !== undefined) {
       const { history: earlier, ...completed } = previous;
-      history = [completed, ...(earlier ?? [])].slice(0, 8);
+      history = [completed, ...(earlier ?? [])].slice(0, 10);
     }
     this.lastDebug = null;
     this.updateDebug({
