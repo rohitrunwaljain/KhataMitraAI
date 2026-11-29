@@ -30,3 +30,24 @@ npm run benchmark:speech -- /path/to/results.jsonl /path/to/corpus.json
 - Compare matched sample and stimulus IDs across engines. Report per-speaker and per-device results for quiet and noisy conditions. Start with a pilot of about 100 clips. Before promotion, use a held-out second set and require improved exact amount accuracy, fewer scale errors, adequate name accuracy, and acceptable p95 first-interim and final latency on Android and desktop. Keep failed attempts in the denominator.
 
 See [the technical evaluation](./ENGINE-EVALUATION.md) for the candidate engines, architecture, and cost assumptions.
+
+## Sarvam diagnostic setup
+
+The optional Profile diagnostic uses Sarvam's REST endpoint through Node.js `fetch` and `FormData`. The app starts normally with neither secret present. The test is independent of voice transaction entry.
+
+- **Local development** — Open `.env.local` in the repository root, beside `package.json`, using a local editor. Add `SARVAM_API_KEY=<your Sarvam key>` and save. Restart `npm run dev` and open `http://localhost:3000/profile`. A separate access token is optional for loopback development. Both `.env` and `.env.local` are ignored by Git and excluded from Docker build context.
+- **Hostinger preview** — In hPanel open **Websites → Dashboard → Deployments → Settings and redeploy → Environment Variables** for the preview Node.js application. Add `SARVAM_API_KEY` with the key and `SARVAM_DIAGNOSTIC_TOKEN` with a different high-entropy secret generated in a password manager. Apply the variables to the preview build when you are ready to restart or redeploy it. Neither variable should have a `NEXT_PUBLIC_` prefix. The password-style field in Profile takes the separate diagnostic token only.
+- **Docker Compose** — Put the same two entries in the ignored root `.env` file, then run `docker compose up --build`. Compose passes them to Node at runtime. Use the separate diagnostic token in Profile. Both variables can be omitted for normal key-free startup.
+
+Open **Profile → Sarvam Speech Recognition Test**, optionally check **Compare with standard transcription**, select **Record**, speak once, then select **Stop and transcribe**. Compare uses the same audio bytes and makes two billable Sarvam requests. The diagnostic limits recordings to 12 seconds, limits uploads to 2 MB, and applies a per-instance request budget before forwarding audio. The UI reports each provider request's server round-trip time. REST does not return live partials. Use consented speech and fictional names during the test.
+
+| Corpus ID | Suggested recording | Expected |
+| --- | --- | --- |
+| `2500-fraction` | Dhai hazaar rupaye ki kharidi | ₹2,500 |
+| `2500-hi` | Do hazaar paanch sau rupaye ki kharidi | ₹2,500 |
+| `3500-hi` | Teen hazaar paanch sau rupaye ki bikri | ₹3,500 |
+| `5500-hi` | Saadhe paanch hazaar rupaye ki bikri | ₹5,500 |
+
+To score a comparison, put each mode's raw transcript in its own JSONL row with a distinct engine label and the same sample ID. Use `null` for failed attempts. Keep the server duration separately from live speech latency. Enter timing fields in the scorer only if you measured from the required speech landmarks.
+
+[Sarvam REST reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) · [Hostinger Node.js deployment settings](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)

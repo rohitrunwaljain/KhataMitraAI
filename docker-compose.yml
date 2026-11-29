@@ -8,4 +8,6 @@ services:
     environment:
       - NODE_ENV=production
       - NEXT_TELEMETRY_DISABLED=1
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - SARVAM_DIAGNOSTIC_TOKEN=${SARVAM_DIAGNOSTIC_TOKEN:-}
     restart: unless-stopped
