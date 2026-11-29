@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { VoiceRecognizer, type RecognitionAlternative } from '@/lib/voice/speechRecognition';
-import { captureSarvamTurn, getSarvamToken, sarvamStatus, supportsSarvamCapture, transcribeSarvamTurn } from '@/lib/voice/sarvamRecognition';
+import { captureSarvamTurn, sarvamStatus, supportsSarvamCapture, transcribeSarvamTurn } from '@/lib/voice/sarvamRecognition';
 import { VoiceSpeaker } from '@/lib/voice/speechSynthesis';
 import {
   ConversationMachine,
@@ -52,6 +52,7 @@ export interface VoiceState {
   activating: boolean;
   transcribing: boolean;
   recognitionNotice: string | null;
+  activeEngine: 'sarvam' | 'browser' | null;
   timedOut: boolean;
   nameOptions: readonly string[];
 }
@@ -70,7 +71,7 @@ export interface VoiceActions {
 const initialState: VoiceState = {
   state: 'idle', transcript: '', responseText: '', pendingTransaction: null,
   supported: false, ttsSupported: false, error: null, debug: null,
-  micActive: false, activating: false, transcribing: false, recognitionNotice: null, timedOut: false, nameOptions: [],
+  micActive: false, activating: false, transcribing: false, recognitionNotice: null, activeEngine: null, timedOut: false, nameOptions: [],
 };
 
 export function useVoice(
@@ -98,18 +99,17 @@ export function useVoice(
     let mounted = true;
     const canCapture = supportsSarvamCapture();
     const accessCheck = new AbortController();
-    const token = getSarvamToken();
-    let sarvamAuthorized: boolean | undefined;
     let sarvamAttempt: AbortController | undefined;
     let fallbackForConversation = false;
     let spokenFrom: number | undefined;
-    if (canCapture && latest.current.settings.speechEngine !== 'browser') {
-      void sarvamStatus(token, accessCheck.signal).then(({ authorized }) => {
-        if (!mounted) return;
-        sarvamAuthorized = authorized;
-        if (authorized) setState((previous) => ({ ...previous, supported: true }));
-      }).catch(() => { sarvamAuthorized = false; });
-    }
+    let sarvamAvailable: boolean | undefined;
+    const providerCheck = canCapture && latest.current.settings.speechEngine !== 'browser'
+      ? sarvamStatus(accessCheck.signal).then(({ available }) => {
+        sarvamAvailable = available;
+        if (mounted && available) setState((previous) => ({ ...previous, supported: true }));
+        return available;
+      }).catch(() => { sarvamAvailable = false; return false; })
+      : Promise.resolve(false);
     let turn = 0;
     let transcriptTurn = 0;
     let windowOpen = false;
@@ -146,6 +146,18 @@ export function useVoice(
     }
 
     function listen(afterSpeech = false) {
+      const wantsSarvam = latest.current.settings.speechEngine !== 'browser' && canCapture && !fallbackForConversation;
+      if (wantsSarvam && sarvamAvailable === undefined) {
+        const requestedTurn = turn;
+        windowOpen = true;
+        setState((prev) => ({ ...prev, activating: true }));
+        void providerCheck.then((available) => {
+          if (!mounted || turn !== requestedTurn || !windowOpen) return;
+          sarvamAvailable = available;
+          listen(afterSpeech);
+        });
+        return;
+      }
       stopInput();
       const session = turn;
       transcriptTurn = session;
@@ -166,7 +178,7 @@ export function useVoice(
       const recognitionLanguage = language();
       const preferSarvam = latest.current.settings.speechEngine !== 'browser';
       const useSarvam = preferSarvam && canCapture && !fallbackForConversation &&
-        (sarvamAuthorized ?? Boolean(token));
+        sarvamAvailable === true;
       const nameTurn = machine.getState() === 'awaiting_name';
       const amountTurn = machine.isAwaitingAmount();
       machine.beginListeningTurn(session, recognitionLanguage);
@@ -175,6 +187,7 @@ export function useVoice(
         recognitionEnvironment: mobile ? 'Mobile' : desktopChrome ? 'Desktop Chrome' : 'Desktop / other browser',
         recognitionSettings: useSarvam ? 'Sarvam Saaras v4 · verbatim · completed audio' : `Browser default · continuous off · interim on · 5 alternatives${desktopChrome ? ' · native session end' : ''}`,
       });
+      setState((prev) => ({ ...prev, activeEngine: useSarvam ? 'sarvam' : 'browser' }));
       let resultEventCount = 0;
       let restarts = 0;
       let ready = false;
@@ -299,7 +312,7 @@ export function useVoice(
           }).then(async (clip) => {
             if (!current()) return;
             if (!clip) { finish('response-timeout'); return; }
-            const result = await transcribeSarvamTurn(clip, recognitionLanguage, token, attempt.signal);
+            const result = await transcribeSarvamTurn(clip, recognitionLanguage, attempt.signal);
             if (!current()) return;
             if (!result.transcript.trim()) throw new Error('sarvam-no-transcript');
             const received = performance.now();
@@ -505,7 +518,7 @@ export function useVoice(
         nameOptions: event.nameOptions ?? prev.nameOptions,
       }));
     });
-    setState({ ...initialState, supported: recognizer.isSupported() || (canCapture && Boolean(token) && latest.current.settings.speechEngine !== 'browser'), ttsSupported: speaker.isSupported() });
+    setState({ ...initialState, supported: recognizer.isSupported() || canCapture, ttsSupported: speaker.isSupported() });
 
     actionsRef.current = {
       toggleMic() {
@@ -517,8 +530,8 @@ export function useVoice(
           handsFree = true;
           fallbackForConversation = false;
           setState((prev) => ({ ...prev, recognitionNotice: latest.current.settings.speechEngine === 'sarvam' &&
-            (!canCapture || !(sarvamAuthorized ?? Boolean(token)))
-            ? 'Sarvam is unavailable. Check access in Profile. Using browser recognition.' : null }));
+            (!canCapture || sarvamAvailable === false)
+            ? 'Sarvam is unavailable. Using browser recognition.' : null }));
           listen();
         }
       },

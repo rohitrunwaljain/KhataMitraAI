@@ -41,6 +41,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
   let browserStarts = 0;
   let posts = 0;
   let fail = false;
+  let releaseStatus!: () => void;
   const spoken: Utterance[] = [];
   const saved: PendingTransaction[] = [];
   const queries: string[] = [];
@@ -51,27 +52,24 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     'आज का पूरा हिसाब बताओ।',
   ];
 
-  class Recorder {
-    static isTypeSupported() { return true; }
-    mimeType = 'audio/webm';
-    state = 'inactive';
-    ondataavailable?: (event: { data: Blob }) => void;
-    onstop?: () => void;
-    start() { this.state = 'recording'; }
-    stop() {
-      this.state = 'inactive';
-      this.ondataavailable?.({ data: new Blob(['clip'], { type: this.mimeType }) });
-      this.onstop?.();
-    }
-  }
-
   class Audio {
+    sampleRate = 16000;
+    destination = {};
+    processor = { onaudioprocess: null as null | ((event: { inputBuffer: { getChannelData: () => Float32Array } }) => void),
+      connect() {}, disconnect() {} };
     async resume() {}
     async close() {}
     createAnalyser() {
-      return { fftSize: 1024, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(level) };
+      return {
+        fftSize: 1024,
+        getFloatTimeDomainData: (samples: Float32Array) => {
+          samples.fill(level);
+          this.processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => samples } });
+        },
+      };
     }
     createMediaStreamSource() { return { connect() {} }; }
+    createScriptProcessor() { return this.processor; }
   }
 
   class BrowserRecognition {
@@ -102,8 +100,6 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     },
     SpeechSynthesisUtterance: Utterance,
     AudioContext: Audio,
-    MediaRecorder: Recorder,
-    sessionStorage: { getItem: () => 'test-access-token' },
     navigator: {
       userAgent: 'Android Mobile Chrome/145.0',
       mediaDevices: {
@@ -115,10 +111,15 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
       },
     },
     fetch: async (_url: string, init?: RequestInit) => {
-      if (init?.method !== 'POST') return Response.json({ configured: true, authorized: true, requiresToken: true });
+      if (init?.method !== 'POST') {
+        await new Promise<void>((resolve) => { releaseStatus = resolve; });
+        return Response.json({ available: true });
+      }
       assert.equal(micOpen, 0);
-      assert.equal(new Headers(init.headers).get('x-sarvam-purpose'), 'conversation');
-      assert.equal(new Headers(init.headers).get('x-sarvam-diagnostic-token'), 'test-access-token');
+      assert.equal(_url, '/api/speech/sarvam');
+      assert.equal(new Headers(init.headers).get('content-type'), 'audio/wav');
+      assert.equal(new Headers(init.headers).get('x-sarvam-diagnostic-token'), null);
+      assert.ok((init.body as Blob).size > 44);
       assert.equal(new Headers(init.headers).get('x-sarvam-compare'), null);
       posts++;
       return fail ? Response.json({}, { status: 503 }) : Response.json({
@@ -154,6 +155,9 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
   try {
     await act(async () => { renderer = create(createElement(Harness)); });
     await act(async () => voice.actions.toggleMic());
+    assert.equal(micOpen, 0);
+    assert.equal(browserStarts, 0, 'Auto waits for the initial server capability check');
+    await act(async () => releaseStatus());
     await utterance();
     assert.equal(voice.state.pendingTransaction?.partyName, 'रमेश कुमार');
     assert.equal(voice.state.pendingTransaction?.type, 'udhaar_given');

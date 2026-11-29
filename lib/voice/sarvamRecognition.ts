@@ -1,29 +1,45 @@
-export const sarvamPath = '/api/diagnostics/sarvam';
-const tokenKey = 'khatamitra:sarvam-access';
-const formats = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+const sarvamPath = '/api/speech/sarvam';
 type Locale = 'hi-IN' | 'mr-IN' | 'en-IN';
 
-export function getSarvamToken(): string {
-  try { return sessionStorage.getItem(tokenKey) ?? ''; } catch { return ''; }
-}
-
-export function setSarvamToken(token: string) {
-  if (token) sessionStorage.setItem(tokenKey, token);
-  else sessionStorage.removeItem(tokenKey);
-}
-
-export async function sarvamStatus(token = '', signal?: AbortSignal) {
-  const response = await fetch(sarvamPath, {
-    cache: 'no-store', signal, headers: token ? { 'x-sarvam-diagnostic-token': token } : undefined,
-  });
-  if (!response.ok) throw new Error('Could not check Sarvam access.');
-  return response.json() as Promise<{ configured: boolean; authorized: boolean; requiresToken: boolean }>;
+export async function sarvamStatus(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const deadline = setTimeout(abort, 2500);
+  try {
+    const response = await fetch(sarvamPath, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) throw new Error('Could not check Sarvam availability.');
+    return await response.json() as { available: boolean };
+  } finally {
+    clearTimeout(deadline);
+    signal?.removeEventListener('abort', abort);
+  }
 }
 
 export function supportsSarvamCapture(): boolean {
   return typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)
-    && typeof AudioContext !== 'undefined' && typeof MediaRecorder !== 'undefined'
-    && formats.some((format) => MediaRecorder.isTypeSupported(format));
+    && typeof AudioContext !== 'undefined';
+}
+
+function wavClip(samples: Int16Array, rate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  write(0, 'RIFF'); write(8, 'WAVEfmt '); write(36, 'data');
+  view.setUint32(4, buffer.byteLength - 8, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  view.setUint32(40, samples.length * 2, true);
+  samples.forEach((sample, index) => view.setInt16(44 + index * 2, sample, true));
+  return new Blob([buffer], { type: 'audio/wav' });
 }
 
 export function createVoiceEndpoint() {
@@ -54,20 +70,20 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
 }): Promise<Blob | null> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
-    const mimeType = formats.find((format) => MediaRecorder.isTypeSupported(format));
-    if (!mimeType) { reject(new Error('unsupported-audio')); return; }
-    const context = new AudioContext();
+    const context = new AudioContext({ sampleRate: 16000 });
     let stream: MediaStream | undefined;
-    let recorder: MediaRecorder | undefined;
+    let processor: ScriptProcessorNode | undefined;
     let clock: ReturnType<typeof setInterval> | undefined;
     let settled = false;
     let voiced = false;
     let lastVoiceAt = 0;
-    const chunks: Blob[] = [];
+    const captured = new Int16Array(context.sampleRate * 15);
+    let sampleCount = 0;
 
     function cleanup() {
       clearInterval(clock);
       signal.removeEventListener('abort', abort);
+      if (processor) { processor.onaudioprocess = null; processor.disconnect(); }
       stream?.getTracks().forEach((track) => track.stop());
       void context.close().catch(() => {});
     }
@@ -75,7 +91,6 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
     function finish(clip: Blob | null, error?: unknown) {
       if (settled) return;
       settled = true;
-      if (recorder?.state === 'recording') recorder.stop();
       cleanup();
       if (error !== undefined) reject(error);
       else resolve(clip);
@@ -94,18 +109,22 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
       if (settled) return;
       const analyser = context.createAnalyser();
       analyser.fftSize = 1024;
-      context.createMediaStreamSource(input).connect(analyser);
+      const source = context.createMediaStreamSource(input);
+      source.connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
       const endpoint = createVoiceEndpoint();
-      const audio = new MediaRecorder(input, { mimeType });
-      recorder = audio;
-      audio.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
-      audio.onerror = () => finish(null, new Error('recording-failed'));
-      audio.onstop = () => {
-        const clip = new Blob(chunks, { type: audio.mimeType || mimeType });
-        finish(voiced && clip.size ? clip : null);
+      // Use mono PCM so the server can verify actual duration without a media decoder.
+      const pcm = context.createScriptProcessor(2048, 1, 1);
+      processor = pcm;
+      pcm.onaudioprocess = ({ inputBuffer }) => {
+        const channel = inputBuffer.getChannelData(0);
+        const count = Math.min(channel.length, captured.length - sampleCount);
+        for (let i = 0; i < count; i++) {
+          captured[sampleCount++] = Math.round(Math.max(-1, Math.min(1, channel[i])) * 32767);
+        }
       };
-      audio.start();
+      source.connect(pcm);
+      pcm.connect(context.destination);
       const started = performance.now();
       clock = setInterval(() => {
         analyser.getFloatTimeDomainData(samples);
@@ -122,8 +141,7 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
         if (phase === 'end' || phase === 'no-speech') {
           clearInterval(clock);
           if (voiced) events.speechEnd(lastVoiceAt);
-          if (audio.state === 'recording') audio.stop();
-          else finish(null);
+          finish(voiced && sampleCount ? wavClip(captured.subarray(0, sampleCount), context.sampleRate) : null);
         }
       }, 40);
       events.ready();
@@ -131,7 +149,7 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
   });
 }
 
-export async function transcribeSarvamTurn(clip: Blob, locale: Locale, token: string, signal: AbortSignal) {
+export async function transcribeSarvamTurn(clip: Blob, locale: Locale, signal: AbortSignal) {
   if (signal.aborted) throw signal.reason;
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
@@ -142,8 +160,6 @@ export async function transcribeSarvamTurn(clip: Blob, locale: Locale, token: st
       method: 'POST', body: clip, signal: controller.signal,
       headers: {
         'content-type': clip.type,
-        'x-sarvam-diagnostic-token': token,
-        'x-sarvam-purpose': 'conversation',
         'x-sarvam-locale': locale,
       },
     });

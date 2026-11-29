@@ -52,12 +52,6 @@ test('Sarvam diagnostic gates requests and compares the same clip with server-on
     assert.equal((await GET(new Request(url, {
       headers: { 'x-sarvam-diagnostic-token': token },
     })).json()).authorized, true);
-    const conversation = await POST(request({
-      'x-sarvam-diagnostic-token': token, 'x-sarvam-purpose': 'conversation',
-      'x-sarvam-locale': 'hi-IN', 'x-sarvam-compare': '1',
-    }));
-    assert.equal((await conversation.json()).results.length, 1);
-    assert.equal(mockedFetch.mock.callCount(), 3);
   } finally {
     if (savedKey === undefined) delete process.env.SARVAM_API_KEY;
     else process.env.SARVAM_API_KEY = savedKey;

@@ -583,6 +583,9 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
       {/* Live transcript — below mic, above response */}
       <Transcript store={liveTranscript} />
 
+      {state.activeEngine && <p className="text-xs text-muted-foreground">
+        {state.activeEngine === 'sarvam' ? 'Sarvam AI' : 'Browser Speech Recognition'}
+      </p>}
       {state.recognitionNotice && <p role="status" className="text-xs text-muted-foreground">{state.recognitionNotice}</p>}
 
       {state.timedOut && (
