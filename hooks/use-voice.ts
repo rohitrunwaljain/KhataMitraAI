@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { getLocalLanguageStatus, supportsRecognitionPhrases, VoiceRecognizer } from '@/lib/voice/speechRecognition';
+import { VoiceRecognizer, type RecognitionAlternative } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker } from '@/lib/voice/speechSynthesis';
 import {
   ConversationMachine,
@@ -10,7 +10,6 @@ import {
   type PendingTransaction,
   type DebugInfo,
 } from '@/lib/voice/conversation';
-import { INDIAN_AMOUNT_HINTS } from '@/lib/voice/amountHints';
 import type { AppSettings } from '@/lib/types';
 
 const RESPONSE_WINDOW = 12000;
@@ -63,18 +62,6 @@ export function useVoice(
     latest.current = { settings, onSave, onQuery, knownNames };
   }, [settings, onSave, onQuery, knownNames]);
 
-  const hintLocale = useRef<string | null>(null);
-  useEffect(() => {
-    hintLocale.current = null;
-    if (!settings.amountSpeechHints || !supportsRecognitionPhrases()) return;
-    const locale = { hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN' }[settings.language];
-    let current = true;
-    void getLocalLanguageStatus(locale).then((status) => {
-      if (current && status === 'available') hintLocale.current = locale;
-    });
-    return () => { current = false; };
-  }, [settings.amountSpeechHints, settings.language]);
-
   const actionsRef = useRef<VoiceActions>({
     toggleMic() {}, manualConfirm() {}, manualCancel() {},
     manualCorrectName() { return false; }, dismissError() {}, manualCorrectAmount() {}, submitText() {}, reset() {},
@@ -109,7 +96,6 @@ export function useVoice(
       const recognitionLanguage = language();
       const nameTurn = machine.getState() === 'awaiting_name';
       const amountTurn = machine.isAwaitingAmount();
-      const useHints = hintLocale.current === recognitionLanguage && (amountTurn || machine.getState() === 'idle');
       machine.beginListeningTurn(session, recognitionLanguage);
       let restarts = 0;
       let ready = false;
@@ -120,11 +106,12 @@ export function useVoice(
       const finish = (reason: string) => {
         if (!current()) return;
         stopInput();
-        const timedOut = ['response-timeout', 'final-result-timeout', 'capture-watchdog', 'name-no-final', 'amount-no-final'].includes(reason);
+        const timedOut = ['start-timeout', 'response-timeout', 'final-result-timeout', 'capture-watchdog', 'name-no-final', 'amount-no-final'].includes(reason);
         machine.updateDebug({ outcome: reason === 'name-no-final' ? 'Browser ended without a final name' : reason });
         log(reason, timedOut ? undefined : reason);
         if (timedOut && (machine.nameCaptureFailed() || machine.amountCaptureFailed())) return;
         handsFree = false;
+        if (timedOut) machine.recognitionTimedOut();
         const error = reason === 'not-allowed' || reason === 'service-not-allowed'
           ? 'mic-denied' : timedOut ? null : reason;
         setState((prev) => ({ ...prev, error, timedOut }));
@@ -166,7 +153,6 @@ export function useVoice(
         if (!current()) return;
         log('recognition-start-request');
         recognizer.setLanguage(recognitionLanguage);
-        if (useHints) log('amount-hints-on-device');
         recognizer.start({
           onStart: () => {
             if (!current()) return;
@@ -188,14 +174,16 @@ export function useVoice(
             machine.updateDebug({ interimTranscript: text });
             setState((prev) => ({ ...prev, transcript: text }));
           },
-          onDiagnosticResult: (results) =>
-            handleFinal(results[0]?.transcript ?? '', results.map(({ transcript }) => transcript)),
+          ...(nameTurn ? {
+            onDiagnosticResult: (results: RecognitionAlternative[]) =>
+              handleFinal(results[0]?.transcript ?? '', results.map(({ transcript }) => transcript)),
+          } : { onFinal: handleFinal }),
           onEnd: () => recover('recognition-ended'),
           onError: (error) => {
             if (['no-speech', 'aborted', 'start-failed'].includes(error)) recover(error);
             else finish(error);
           },
-        }, useHints ? { local: true, phrases: INDIAN_AMOUNT_HINTS, fallbackToDefault: true } : undefined);
+        });
       };
 
       const recover = (reason: string) => {
@@ -255,7 +243,7 @@ export function useVoice(
         responseText: event.responseText ?? prev.responseText,
         pendingTransaction: event.pendingTransaction === undefined ? prev.pendingTransaction : event.pendingTransaction,
         error: event.error ?? prev.error,
-        timedOut: event.state === 'speaking' ? false : prev.timedOut,
+        timedOut: event.state === 'speaking' && event.responseSpeech !== undefined ? false : prev.timedOut,
         debug: event.debug ?? prev.debug,
         nameOptions: event.nameOptions ?? prev.nameOptions,
       }));

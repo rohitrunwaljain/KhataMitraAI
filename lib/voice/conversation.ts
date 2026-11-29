@@ -363,6 +363,14 @@ export class ConversationMachine {
     return this.pending !== null && this.needsAmount;
   }
 
+  recognitionTimedOut(): void {
+    if (this.isBusy() || this.disposed) return;
+    this.speak({
+      text: 'Mitra, awaaz samajh nahi aayi. Mic tap karke phir boliye.',
+      speech: 'मित्र, आवाज़ समझ नहीं आई। माइक टैप करके फिर बोलिए।',
+    }, this.restingState());
+  }
+
   amountCaptureFailed(): boolean {
     if (this.isBusy() || this.disposed || !this.isAwaitingAmount()) return false;
     this.retry(repeatAmount());

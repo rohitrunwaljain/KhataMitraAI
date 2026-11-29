@@ -96,7 +96,6 @@ export interface RecognitionAlternative {
 interface RecognitionOptions {
   local?: boolean;
   phrases?: readonly string[];
-  fallbackToDefault?: boolean;
 }
 
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
@@ -142,17 +141,6 @@ export class VoiceRecognizer {
       return;
     }
 
-    const fail = (error: string) => {
-      this.abort();
-      if (options.fallbackToDefault && options.local &&
-        ['phrases-not-supported', 'local-not-supported', 'language-not-supported', 'service-not-allowed', 'start-failed'].includes(error)) {
-        callbacks.onActivity?.('amount-hints-fallback: ' + error);
-        this.start(callbacks);
-      } else {
-        callbacks.onError?.(error);
-      }
-    };
-
     try {
       const recognition = new Ctor();
       this.recognition = recognition;
@@ -162,7 +150,8 @@ export class VoiceRecognizer {
       recognition.maxAlternatives = 5;
       if (options.local) {
         if (!('processLocally' in recognition)) {
-          fail('local-not-supported');
+          this.abort();
+          callbacks.onError?.('local-not-supported');
           return;
         }
         recognition.processLocally = true;
@@ -170,7 +159,8 @@ export class VoiceRecognizer {
       if (options.phrases?.length) {
         const Phrase = getPhraseConstructor();
         if (!options.local || !Phrase || !('phrases' in recognition)) {
-          fail('phrases-not-supported');
+          this.abort();
+          callbacks.onError?.('phrases-not-supported');
           return;
         }
         recognition.phrases = options.phrases.map((text) => new Phrase(text, 2));
@@ -194,35 +184,28 @@ export class VoiceRecognizer {
       };
       recognition.onresult = (event) => {
         if (!current()) return;
-        const results = Array.from(event.results).filter((result) => result.length > 0);
-        if (!results.length) return;
-        const transcript = (changedIndex = -1, alternativeIndex = 0) => results
-          .map((result, index) => result[index === changedIndex ? alternativeIndex : 0].transcript)
-          .join(' ');
-        const primary = transcript();
-        if (results.some((result) => !result.isFinal)) {
-          if (primary.trim()) callbacks.onInterim?.(primary.trim());
+        const result = event.results[event.resultIndex];
+        if (!result?.[0]) return;
+        const primary = result[0].transcript.trim();
+        if (!primary && !callbacks.onDiagnosticResult) return;
+        if (!result.isFinal) {
+          callbacks.onInterim?.(primary);
           return;
         }
-
-        const alternative = (text: string, confidence?: number): RecognitionAlternative => ({
-          transcript: text, confidence: Number.isFinite(confidence) ? confidence : undefined,
-        });
-        const hypotheses = [alternative(primary, results.length === 1 ? results[0][0].confidence : undefined)];
-        // Preserve all returned alternatives for each final segment without
-        // inventing cross-products of alternatives across unrelated segments.
-        for (const [segment, result] of results.entries()) {
-          for (let index = 1; index < result.length; index++) {
-            hypotheses.push(alternative(transcript(segment, index),
-              results.length === 1 ? result[index].confidence : undefined));
-          }
-        }
         this.abort();
-        callbacks.onDiagnosticResult?.(hypotheses);
-        if (primary.trim()) callbacks.onFinal?.(primary.trim(), hypotheses.map(({ transcript }) => transcript.trim()));
+        if (callbacks.onDiagnosticResult) {
+          callbacks.onDiagnosticResult(Array.from(result, ({ transcript, confidence }) => ({
+            transcript, confidence: Number.isFinite(confidence) ? confidence : undefined,
+          })));
+        }
+        if (callbacks.onFinal) {
+          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()));
+        }
       };
       recognition.onerror = (event) => {
-        if (current()) fail(event.error);
+        if (!current()) return;
+        this.abort();
+        callbacks.onError?.(event.error);
       };
       recognition.onend = () => {
         if (!current()) return;
@@ -231,7 +214,8 @@ export class VoiceRecognizer {
       };
       recognition.start();
     } catch {
-      fail('start-failed');
+      this.abort();
+      callbacks.onError?.('start-failed');
     }
   }
 

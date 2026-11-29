@@ -6,16 +6,12 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { extractAmountDetailed, normalizeAmountText } from '@/lib/parser/numbers';
-import { INDIAN_AMOUNT_HINTS } from '@/lib/voice/amountHints';
 import {
-  getLocalLanguageStatus, installLocalLanguage, isSpeechRecognitionSupported,
-  supportsRecognitionPhrases, VoiceRecognizer, type RecognitionAlternative,
+  isSpeechRecognitionSupported, VoiceRecognizer, type RecognitionAlternative,
 } from '@/lib/voice/speechRecognition';
 
 interface Props {
   locale: string;
-  hintsEnabled: boolean;
-  onHintsChange: (enabled: boolean) => void;
   onActiveChange: (active: boolean) => void;
   blocked: boolean;
 }
@@ -26,23 +22,17 @@ interface Trial {
   hypotheses: RecognitionAlternative[];
   error?: string;
   locale: string;
-  hints: boolean;
 }
 
-export function IndianAmountTest({ locale, hintsEnabled, onHintsChange, onActiveChange, blocked }: Props) {
+export function IndianAmountTest({ locale, onActiveChange, blocked }: Props) {
   const [expected, setExpected] = useState('');
   const [supported, setSupported] = useState(false);
-  const [phrasesSupported, setPhrasesSupported] = useState(false);
-  const [packs, setPacks] = useState<Record<string, Awaited<ReturnType<typeof getLocalLanguageStatus>>>>({});
-  const pack = packs[locale];
-  const [packError, setPackError] = useState(false);
   const [status, setStatus] = useState<'idle' | 'starting' | 'listening'>('idle');
   const [trial, setTrial] = useState<Trial>();
   const active = useRef<{ recognizer: VoiceRecognizer; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   useEffect(() => {
     setSupported(isSpeechRecognitionSupported());
-    setPhrasesSupported(supportsRecognitionPhrases());
     return () => {
       if (active.current) {
         clearTimeout(active.current.timer);
@@ -51,22 +41,6 @@ export function IndianAmountTest({ locale, hintsEnabled, onHintsChange, onActive
       }
     };
   }, []);
-
-  useEffect(() => {
-    let current = true;
-    if (phrasesSupported) void getLocalLanguageStatus(locale).then((result) => {
-      if (current) setPacks((previous) => ({ ...previous, [locale]: result }));
-    });
-    return () => { current = false; };
-  }, [locale, phrasesSupported]);
-
-  async function downloadPack() {
-    setPacks((previous) => ({ ...previous, [locale]: 'downloading' }));
-    const installed = await installLocalLanguage(locale);
-    setPackError(!installed);
-    const status = await getLocalLanguageStatus(locale);
-    setPacks((previous) => ({ ...previous, [locale]: status }));
-  }
 
   function stop() {
     const run = active.current;
@@ -80,29 +54,26 @@ export function IndianAmountTest({ locale, hintsEnabled, onHintsChange, onActive
 
   const expectedAmount = Number(expected);
   const validExpected = Number.isFinite(expectedAmount) && expectedAmount > 0;
-  const hintsReady = hintsEnabled && phrasesSupported && pack === 'available';
   const running = status !== 'idle';
 
   function start() {
     if (active.current || !validExpected || blocked) return;
     const recognizer = new VoiceRecognizer(locale);
     const started = performance.now();
-    let usedHints = hintsReady;
     const finish = (hypotheses: RecognitionAlternative[], error?: string) => {
       if (active.current?.recognizer !== recognizer) return;
       stop();
-      setTrial({ expected: expectedAmount, duration: performance.now() - started, hypotheses, error, locale, hints: usedHints });
+      setTrial({ expected: expectedAmount, duration: performance.now() - started, hypotheses, error, locale });
     };
     active.current = { recognizer, timer: setTimeout(() => finish([], 'Timed out waiting for a final transcript'), 30000) };
     setStatus('starting');
     onActiveChange(true);
     recognizer.start({
       onStart: () => setStatus('listening'),
-      onActivity: (event) => { if (event.startsWith('amount-hints-fallback:')) usedHints = false; },
       onDiagnosticResult: (hypotheses) => finish(hypotheses),
       onEnd: () => finish([], 'Browser ended without a final transcript'),
       onError: (error) => finish([], error),
-    }, hintsReady ? { local: true, phrases: INDIAN_AMOUNT_HINTS, fallbackToDefault: true } : undefined);
+    });
   }
 
   const results = trial?.hypotheses.map(({ transcript }) => ({
@@ -129,21 +100,6 @@ export function IndianAmountTest({ locale, hintsEnabled, onHintsChange, onActive
           <Label htmlFor="amount-test-expected">Expected amount (₹)</Label>
           <Input id="amount-test-expected" type="number" min="0.01" step="any" value={expected}
             disabled={running} onChange={(event) => setExpected(event.target.value)} placeholder="5500" />
-          <p className="text-xs text-muted-foreground">Phrase hints {phrasesSupported ? 'supported by this browser' : 'unavailable'}.</p>
-          {phrasesSupported && (
-            <>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={hintsEnabled} disabled={running}
-                  onChange={(event) => onHintsChange(event.target.checked)} />
-                Use on-device amount hints in tests and transactions when available
-              </label>
-              {hintsEnabled && <p className="text-xs text-muted-foreground">Language pack {pack ?? 'checking'}. Browser default is used until the pack is ready.</p>}
-              {hintsEnabled && pack === 'downloadable' && (
-                <Button size="sm" variant="outline" onClick={downloadPack}>Download language pack</Button>
-              )}
-              {packError && <p role="alert" className="text-sm">Language pack download failed.</p>}
-            </>
-          )}
           <Button onClick={running ? stop : start}
             disabled={!running && (!validExpected || !supported || blocked)}>
             {running ? 'Cancel test' : 'Start amount test'}
@@ -154,7 +110,7 @@ export function IndianAmountTest({ locale, hintsEnabled, onHintsChange, onActive
         {trial && (
           <div className="mt-4 space-y-2 break-words text-sm" aria-label="Amount test results">
             <p className="font-semibold">{verdict}</p>
-            <p>Expected ₹{trial.expected} · {trial.locale} · {trial.hints ? 'On-device hints' : 'Browser default'} · {(trial.duration / 1000).toFixed(2)} s</p>
+            <p>Expected ₹{trial.expected} · {trial.locale} · Browser default · {(trial.duration / 1000).toFixed(2)} s</p>
             {results?.map(({ transcript, normalized, detail }, index) => (
               <div key={index} className="rounded border p-2">
                 <p className="whitespace-pre-wrap"><strong>{index === 0 ? 'Raw transcript' : `Alternative ${index + 1}`}</strong> {transcript}</p>

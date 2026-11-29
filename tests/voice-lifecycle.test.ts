@@ -14,9 +14,13 @@ test('one tap requests recognition, retries within the spoken reply window, and 
   const spoken: MockUtterance[] = [];
   const saved: PendingTransaction[] = [];
   let permissionChecks = 0;
+  let localAvailabilityChecks = 0;
 
   class MockRecognition {
+    static async available() { localAvailabilityChecks++; return 'available'; }
     lang?: string;
+    processLocally = false;
+    phrases = [];
     maxAlternatives?: number;
     onspeechstart?: () => void;
     onspeechend?: () => void;
@@ -44,6 +48,7 @@ test('one tap requests recognition, retries within the spoken reply window, and 
   const globals = {
     window: {
       SpeechRecognition: MockRecognition,
+      SpeechRecognitionPhrase: class {},
       speechSynthesis: {
         getVoices: () => [],
         speak: (utterance: MockUtterance) => { spoken.push(utterance); utterance.onstart?.(); },
@@ -64,8 +69,9 @@ test('one tap requests recognition, retries within the spoken reply window, and 
 
   let voice!: ReturnType<typeof useVoice>;
   function Harness() {
+    const savedSettings = { ...DEFAULT_SETTINGS, amountSpeechHints: true };
     voice = useVoice(
-      { ...DEFAULT_SETTINGS },
+      savedSettings,
       async (entry) => { saved.push(entry); return 'stored-1'; },
       async () => ({ text: '', speech: '' }),
     );
@@ -82,6 +88,9 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     assert.equal(voice.state.micActive, false);
 
     const first = recognitions[0];
+    assert.equal(localAvailabilityChecks, 0);
+    assert.equal(first.processLocally, false);
+    assert.deepEqual(first.phrases, []);
     act(() => first.onstart?.());
     assert.equal(voice.state.micActive, true);
     act(() => first.result(true, 'Aaj paanch hazaar udhaar diye'));
@@ -150,12 +159,19 @@ test('one tap requests recognition, retries within the spoken reply window, and 
       spoken[2].onend?.();
       context.mock.timers.tick(250);
       recognitions[3].onstart?.();
-      context.mock.timers.tick(12000);
+      recognitions[3].onspeechstart?.();
+      recognitions[3].onspeechend?.();
+      context.mock.timers.tick(8000);
+      context.mock.timers.tick(50);
     });
     assert.equal(voice.state.timedOut, true);
     assert.equal(voice.state.micActive, false);
     assert.equal(voice.state.pendingTransaction?.amount, 5000);
     assert.equal(saved.length, 0);
+    assert.equal(voice.state.debug?.outcome, 'final-result-timeout');
+    assert.match(spoken[3].text, /माइक टैप करके फिर बोलिए/);
+    act(() => spoken[3].onend?.());
+    assert.equal(voice.state.timedOut, true);
     act(() => voice.actions.toggleMic());
     act(() => recognitions[4].onerror?.({ error: 'not-allowed' }));
     assert.equal(voice.state.error, 'mic-denied');

@@ -73,49 +73,35 @@ test('diagnostic recognition reports untouched alternatives and only applies hin
   }
 });
 
-test('recognition waits for unfinished segments and falls back when on-device hints are rejected', () => {
-  type Hypothesis = { transcript: string; confidence?: number };
+test('browser-default recognition uses the changed result index and keeps its alternatives', () => {
   const segment = (isFinal: boolean, ...texts: string[]) =>
     Object.assign(texts.map((transcript) => ({ transcript })), { isFinal });
   class MockRecognition {
     static latest: MockRecognition;
     processLocally = false;
     phrases = [];
-    onerror?: (event: { error: string }) => void;
-    onresult?: (event: { resultIndex: number; results: Array<Hypothesis[] & { isFinal: boolean }> }) => void;
+    onresult?: (event: { resultIndex: number; results: ReturnType<typeof segment>[] }) => void;
     constructor() { MockRecognition.latest = this; }
     start() {}
     abort() {}
   }
 
   Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: { SpeechRecognition: MockRecognition, SpeechRecognitionPhrase: class {} },
+    configurable: true, value: { SpeechRecognition: MockRecognition },
   });
   try {
     const recognizer = new VoiceRecognizer();
-    const activities: string[] = [];
     const finals: string[][] = [];
     recognizer.start({
-      onActivity: (event) => activities.push(event),
-      onDiagnosticResult: (results) => finals.push(results.map(({ transcript }) => transcript)),
-    }, { local: true, phrases: ['साढ़े'], fallbackToDefault: true });
-
-    const hinted = MockRecognition.latest;
-    assert.equal(hinted.processLocally, true);
-    hinted.onerror?.({ error: 'phrases-not-supported' });
-    const standard = MockRecognition.latest;
-    assert.notEqual(standard, hinted);
-    assert.equal(standard.processLocally, false);
-    assert.match(activities[0], /amount-hints-fallback/);
-    standard.onresult?.({
-      resultIndex: 0, results: [segment(true, 'साढ़े 5'), segment(false, 'हजार')],
+      onFinal: (_, alternatives) => finals.push(alternatives ?? []),
     });
-    assert.deepEqual(finals, []);
-    standard.onresult?.({
-      resultIndex: 1, results: [segment(true, 'साढ़े 5', 'साडे पांच'), segment(true, 'हजार', 'हज़ार')],
+    const session = MockRecognition.latest;
+    assert.equal(session.processLocally, false);
+    assert.deepEqual(session.phrases, []);
+    session.onresult?.({
+      resultIndex: 1, results: [segment(false, 'unused'), segment(true, 'पांच हजार', '5000')],
     });
-    assert.deepEqual(finals, [['साढ़े 5 हजार', 'साडे पांच हजार', 'साढ़े 5 हज़ार']]);
+    assert.deepEqual(finals, [['पांच हजार', '5000']]);
   } finally {
     Reflect.deleteProperty(globalThis, 'window');
   }

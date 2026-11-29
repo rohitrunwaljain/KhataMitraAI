@@ -263,8 +263,6 @@ export default function ProfilePage() {
 
           <IndianAmountTest
             locale={{ hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN' }[settings.language]}
-            hintsEnabled={!!settings.amountSpeechHints}
-            onHintsChange={(amountSpeechHints) => { void update({ amountSpeechHints }); }}
             onActiveChange={setAmountTestActive}
             blocked={nameTestActive || testStatus === 'playing'}
           />

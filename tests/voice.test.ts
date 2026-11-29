@@ -352,3 +352,14 @@ test('amount recovery uses an agreeing standalone alternative when the top trans
   finish();
   assert.equal(machine.getPending()?.amount, 5500);
 });
+
+test('an idle recognition timeout speaks a retry instruction without starting a draft', () => {
+  const { machine, spoken, finish, resumes, saved } = conversation();
+  machine.recognitionTimedOut();
+  assert.match(spoken(), /माइक टैप करके फिर बोलिए/);
+  finish();
+  assert.equal(machine.getState(), 'idle');
+  assert.equal(machine.getPending(), null);
+  assert.equal(resumes(), 0);
+  assert.equal(saved.length, 0);
+});

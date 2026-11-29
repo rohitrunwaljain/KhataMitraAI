@@ -37,7 +37,6 @@ export interface AppSettings {
   voicePitch: number;
   voiceVolume: number;
   voiceId?: string;
-  amountSpeechHints?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
