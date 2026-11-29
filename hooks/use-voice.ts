@@ -1,16 +1,20 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { VoiceRecognizer, isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
-import { VoiceSpeaker, isSpeechSynthesisSupported } from '@/lib/voice/speechSynthesis';
+import { useState, useRef, useEffect } from 'react';
+import { VoiceRecognizer } from '@/lib/voice/speechRecognition';
+import { VoiceSpeaker } from '@/lib/voice/speechSynthesis';
 import {
   ConversationMachine,
+  type ConversationConfig,
   type ConversationState,
-  type ConversationEvent,
   type PendingTransaction,
   type DebugInfo,
 } from '@/lib/voice/conversation';
 import type { AppSettings } from '@/lib/types';
+
+const RESPONSE_WINDOW = 12000;
+const START_TIMEOUT = 30000;
+const MAX_RESTARTS = 4;
 
 export interface VoiceState {
   state: ConversationState;
@@ -22,327 +26,230 @@ export interface VoiceState {
   error: string | null;
   debug: DebugInfo | null;
   micActive: boolean;
+  activating: boolean;
+  timedOut: boolean;
 }
 
 export interface VoiceActions {
   toggleMic: () => void;
   manualConfirm: () => void;
   manualCancel: () => void;
+  manualCorrectName: (name: string) => boolean;
+  dismissError: () => void;
   manualCorrectAmount: (amount: number) => void;
   submitText: (text: string) => void;
   reset: () => void;
 }
 
+const initialState: VoiceState = {
+  state: 'idle', transcript: '', responseText: '', pendingTransaction: null,
+  supported: false, ttsSupported: false, error: null, debug: null,
+  micActive: false, activating: false, timedOut: false,
+};
+
 export function useVoice(
   settings: AppSettings,
-  onSave: (tx: PendingTransaction) => Promise<string>,
-  getQueryResult: (query: { type: string; partyName?: string }) => Promise<{ text: string; speech: string }>,
+  onSave: ConversationConfig['onSave'],
+  onQuery: ConversationConfig['onQuery'],
 ): { state: VoiceState; actions: VoiceActions } {
-  const recognizerRef = useRef<VoiceRecognizer | null>(null);
-  const speakerRef = useRef<VoiceSpeaker | null>(null);
-  const machineRef = useRef<ConversationMachine | null>(null);
-  const isMountedRef = useRef(true);
+  const [state, setState] = useState(initialState);
+  const latest = useRef({ settings, onSave, onQuery });
+  useEffect(() => {
+    latest.current = { settings, onSave, onQuery };
+  }, [settings, onSave, onQuery]);
 
-  const [state, setState] = useState<VoiceState>({
-    state: 'idle',
-    transcript: '',
-    responseText: '',
-    pendingTransaction: null,
-    supported: false,
-    ttsSupported: false,
-    error: null,
-    debug: null,
-    micActive: false,
+  const actionsRef = useRef<VoiceActions>({
+    toggleMic() {}, manualConfirm() {}, manualCancel() {},
+    manualCorrectName() { return false; }, dismissError() {}, manualCorrectAmount() {}, submitText() {}, reset() {},
   });
 
-  // Initialize on mount
   useEffect(() => {
-    isMountedRef.current = true;
-    const supported = isSpeechRecognitionSupported();
-    const ttsSupported = isSpeechSynthesisSupported();
+    const recognizer = new VoiceRecognizer();
+    const speaker = new VoiceSpeaker();
+    let mounted = true;
+    let turn = 0;
+    let windowOpen = false;
+    let handsFree = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const language = () => ({
+      hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN',
+    })[latest.current.settings.language];
+    const log = (event: string, error?: string) => machine.log(event, error);
 
-    const lang = settings.language === 'hi' ? 'hi-IN' : settings.language === 'mr' ? 'mr-IN' : 'en-IN';
-    recognizerRef.current = new VoiceRecognizer(lang);
-    speakerRef.current = new VoiceSpeaker();
-
-    if (isMountedRef.current) {
-      setState((prev) => ({ ...prev, supported, ttsSupported }));
+    function stopInput() {
+      turn++;
+      windowOpen = false;
+      clearTimeout(deadline);
+      clearTimeout(retry);
+      recognizer.abort();
+      if (mounted) setState((prev) => ({ ...prev, micActive: false, activating: false }));
     }
 
-    return () => {
-      isMountedRef.current = false;
-      recognizerRef.current?.abort();
-      speakerRef.current?.stop();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Update recognizer language when settings change
-  useEffect(() => {
-    if (recognizerRef.current) {
-      const lang = settings.language === 'hi' ? 'hi-IN' : settings.language === 'mr' ? 'mr-IN' : 'en-IN';
-      recognizerRef.current.setLanguage(lang);
-    }
-  }, [settings.language]);
-
-  const speak = useCallback(
-    (text: string, onEnd: () => void) => {
-      const speaker = speakerRef.current;
-      if (!speaker) {
-        onEnd();
-        return;
+    function listen(afterSpeech = false) {
+      stopInput();
+      const session = turn;
+      machine.updateDebug({ recognitionError: undefined });
+      let restarts = 0;
+      let ready = false;
+      windowOpen = true;
+      setState((prev) => ({ ...prev, activating: true, timedOut: false, error: null, transcript: '' }));
+      const current = () => mounted && session === turn;
+      const finish = (reason: string) => {
+        if (!current()) return;
+        stopInput();
+        handsFree = false;
+        const error = reason === 'not-allowed' || reason === 'service-not-allowed'
+          ? 'mic-denied' : reason === 'response-timeout' ? null : reason;
+        log(reason, error ?? undefined);
+        setState((prev) => ({ ...prev, error, timedOut: reason === 'response-timeout' }));
+      };
+      if (!afterSpeech && typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        navigator.permissions.query({ name: 'microphone' as PermissionName }).then(
+          (permission) => { if (mounted) log('microphone-permission: ' + permission.state); },
+          () => { if (mounted) log('microphone-permission: unavailable'); },
+        );
       }
-      // Stop recognition BEFORE speaking (half-duplex)
-      recognizerRef.current?.stop();
+      deadline = setTimeout(() => finish(afterSpeech ? 'response-timeout' : 'start-timeout'),
+        afterSpeech ? RESPONSE_WINDOW : START_TIMEOUT);
 
-      speaker.speak(
-        text,
-        {
+      const start = () => {
+        if (!current()) return;
+        log('recognition-start-request');
+        recognizer.setLanguage(language());
+        recognizer.start({
+          onStart: () => {
+            if (!current()) return;
+            if (!ready && !afterSpeech) {
+              clearTimeout(deadline);
+              deadline = setTimeout(() => finish('response-timeout'), RESPONSE_WINDOW);
+            }
+            ready = true;
+            log('recognition-started');
+            setState((prev) => ({ ...prev, micActive: true, activating: false }));
+          },
+          onActivity: log,
+          onInterim: (text) => {
+            if (current()) setState((prev) => ({ ...prev, transcript: text }));
+          },
+          onFinal: (text, alternatives) => {
+            if (!current() || !ready) return;
+            stopInput();
+            setState((prev) => ({ ...prev, transcript: text }));
+            if (!machine.handleTranscript(text, alternatives) && handsFree) listen(true);
+          },
+          onEnd: () => recover('recognition-ended'),
+          onError: (error) => {
+            if (['no-speech', 'aborted', 'start-failed'].includes(error)) recover(error);
+            else finish(error);
+          },
+        });
+      };
+
+      const recover = (reason: string) => {
+        if (!current()) return;
+        log(reason);
+        if (restarts >= MAX_RESTARTS) {
+          finish(reason === 'start-failed' ? reason : 'response-timeout');
+          return;
+        }
+        restarts++;
+        log(`recognition-retry ${restarts}`);
+        setState((prev) => ({ ...prev, micActive: false, activating: true }));
+        retry = setTimeout(start, 250);
+      };
+
+      if (afterSpeech) retry = setTimeout(start, 250);
+      else start();
+    }
+
+    const machine = new ConversationMachine({
+      onSave: (tx) => latest.current.onSave(tx),
+      onQuery: (query) => latest.current.onQuery(query),
+      onResumeListening: () => { if (mounted && handsFree) listen(true); },
+      onSpeak: (text, onEnd) => {
+        stopInput();
+        const options = latest.current.settings;
+        speaker.speak(text, {
+          onStart: () => log('synthesis-started'),
           onEnd: () => {
+            if (!mounted) return;
+            log('synthesis-ended');
             onEnd();
           },
-          onError: () => {
-            onEnd();
-          },
-        },
-        {
-          rate: settings.voiceRate,
-          pitch: settings.voicePitch,
-          volume: settings.voiceVolume,
-          lang: settings.language === 'hi' ? 'hi-IN' : settings.language === 'mr' ? 'mr-IN' : 'en-IN',
-          voiceId: settings.voiceId,
-        },
-      );
-    },
-    [settings.voiceRate, settings.voicePitch, settings.voiceVolume, settings.language, settings.voiceId],
-  );
-
-  /**
-   * Start the recognizer with the standard callback set.
-   * Used for both manual mic taps and auto-resume after speech.
-   */
-  const startRecognizer = useCallback(() => {
-    const recognizer = recognizerRef.current;
-    if (!recognizer || !recognizer.isSupported()) return;
-
-    const machine = machineRef.current;
-    if (!machine) return;
-
-    // Force-reset active flag in case onend didn't fire (Chrome mobile bug)
-    recognizer.forceReset();
-
-    setState((prev) => ({
-      ...prev,
-      transcript: '',
-      error: null,
-      micActive: true,
-    }));
-
-    machine.updateDebug({ micActive: true, recognitionError: undefined });
-
-    recognizer.start({
-      onStart: () => {
-        if (isMountedRef.current) {
-          setState((prev) => ({ ...prev, micActive: true }));
-          machine.updateDebug({ micActive: true });
-        }
-      },
-      onInterim: (text) => {
-        if (isMountedRef.current) {
-          setState((prev) => ({ ...prev, transcript: text }));
-        }
-      },
-      onFinal: (text, alternatives) => {
-        if (isMountedRef.current) {
-          setState((prev) => ({
-            ...prev,
-            transcript: text,
-            micActive: false,
-          }));
-          machine.handleTranscript(text, alternatives);
-        }
-      },
-      onError: (error) => {
-        if (!isMountedRef.current) return;
-        machine.updateDebug({ micActive: false, recognitionError: error });
-        if (error === 'not-allowed' || error === 'service-not-allowed') {
-          setState((prev) => ({
-            ...prev,
-            error: 'mic-denied',
-            state: 'error',
-            micActive: false,
-          }));
-        } else if (error === 'no-speech') {
-          // No speech detected — go back to idle but keep pending transaction
-          // so the mic button can be tapped again.
-          setState((prev) => ({
-            ...prev,
-            micActive: false,
-            state: machine.getPending() ? (machine.getState() === 'awaiting_name' ? 'awaiting_name' : 'confirming') : 'idle',
-          }));
-        } else if (error === 'aborted') {
-          // Intentional abort — ignore
-        } else if (error === 'start-failed') {
-          // Chrome race condition — mic button stays tappable
-          setState((prev) => ({
-            ...prev,
-            error: null,
-            micActive: false,
-            state: machine.getPending() ? (machine.getState() === 'awaiting_name' ? 'awaiting_name' : 'confirming') : 'idle',
-          }));
-        } else {
-          setState((prev) => ({
-            ...prev,
-            error,
-            state: 'error',
-            micActive: false,
-          }));
-        }
-      },
-      onEnd: () => {
-        // Recognition ended naturally. Update mic status.
-        const currentState = machine.getState();
-        if (isMountedRef.current) {
-          setState((prev) => ({ ...prev, micActive: false }));
-          machine.updateDebug({ micActive: false });
-        }
-        if (currentState === 'listening') {
-          setState((prev) => ({
-            ...prev,
-            state: machine.getPending() ? (machine.getState() === 'awaiting_name' ? 'awaiting_name' : 'confirming') : 'idle',
-          }));
-        }
+          onError: (error) => { if (mounted) log('synthesis-error: ' + error); },
+        }, {
+          rate: options.voiceRate, pitch: options.voicePitch, volume: options.voiceVolume,
+          lang: 'hi-IN', voiceId: options.voiceId,
+        });
       },
     });
-  }, []);
 
-  /**
-   * Auto-resume listening after speech synthesis finishes.
-   * Called by the conversation machine via onResumeListening.
-   * Uses 600ms delay to ensure TTS has fully stopped and avoid
-   * picking up TTS echo.
-   */
-  const onResumeListening = useCallback(() => {
-    setTimeout(() => {
-      if (isMountedRef.current) {
-        startRecognizer();
-      }
-    }, 600);
-  }, [startRecognizer]);
-
-  // Initialize conversation machine
-  useEffect(() => {
-    if (!machineRef.current) {
-      machineRef.current = new ConversationMachine({
-        onSpeak: speak,
-        onSave,
-        onQuery: getQueryResult,
-        onResumeListening,
-      });
-
-      const unsub = machineRef.current.subscribe((event: ConversationEvent) => {
-        if (isMountedRef.current) {
-          setState((prev) => ({
-            ...prev,
-            state: event.state,
-            transcript: event.transcript ?? prev.transcript,
-            responseText: event.responseText ?? prev.responseText,
-            pendingTransaction:
-              event.pendingTransaction !== undefined ? event.pendingTransaction : prev.pendingTransaction,
-            error: event.error ?? null,
-            debug: event.debug ?? prev.debug,
-          }));
-        }
-      });
-      return () => unsub();
-    }
-    // Update machine callbacks if dependencies change
-    if (machineRef.current) {
-      (machineRef.current as unknown as {
-        config: { onSpeak: typeof speak; onSave: typeof onSave; onQuery: typeof getQueryResult; onResumeListening: typeof onResumeListening };
-      }).config = {
-        onSpeak: speak,
-        onSave,
-        onQuery: getQueryResult,
-        onResumeListening,
-      };
-    }
-    return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speak, onSave, getQueryResult, onResumeListening]);
-
-  const startListening = useCallback(() => {
-    const recognizer = recognizerRef.current;
-    const machine = machineRef.current;
-    if (!recognizer || !machine) return;
-
-    if (!recognizer.isSupported()) {
+    const unsubscribe = machine.subscribe((event) => {
+      if (event.state === 'saving' && windowOpen) stopInput();
       setState((prev) => ({
         ...prev,
-        error: 'unsupported',
-        state: 'error',
+        state: event.state,
+        transcript: event.transcript ?? prev.transcript,
+        responseText: event.responseText ?? prev.responseText,
+        pendingTransaction: event.pendingTransaction === undefined ? prev.pendingTransaction : event.pendingTransaction,
+        error: event.error ?? prev.error,
+        timedOut: event.state === 'speaking' ? false : prev.timedOut,
+        debug: event.debug ?? prev.debug,
       }));
-      return;
-    }
+    });
+    setState({ ...initialState, supported: recognizer.isSupported(), ttsSupported: speaker.isSupported() });
 
-    machine.startListening();
-    startRecognizer();
-  }, [startRecognizer]);
+    actionsRef.current = {
+      toggleMic() {
+        if (machine.isBusy()) return;
+        if (windowOpen) {
+          handsFree = false;
+          stopInput();
+        } else {
+          handsFree = true;
+          listen();
+        }
+      },
+      manualConfirm() {
+        machine.manualConfirm();
+      },
+      manualCancel() {
+        handsFree = false;
+        machine.manualCancel();
+      },
+      manualCorrectAmount(amount) {
+        machine.manualCorrectAmount(amount);
+      },
+      manualCorrectName(name) {
+        return machine.manualCorrectName(name);
+      },
+      dismissError() {
+        setState((prev) => ({ ...prev, error: null }));
+      },
+      submitText(text) {
+        handsFree = false;
+        stopInput();
+        machine.handleTextInput(text);
+      },
+      reset() {
+        if (machine.isBusy()) return;
+        handsFree = false;
+        stopInput();
+        speaker.stop();
+        machine.reset();
+        setState((prev) => ({ ...initialState, supported: prev.supported, ttsSupported: prev.ttsSupported }));
+      },
+    };
 
-  const stopListening = useCallback(() => {
-    recognizerRef.current?.stop();
-    setState((prev) => ({ ...prev, micActive: false }));
+    return () => {
+      mounted = false;
+      unsubscribe();
+      stopInput();
+      speaker.stop();
+      machine.dispose();
+    };
   }, []);
 
-  const toggleMic = useCallback(() => {
-    const currentState = machineRef.current?.getState();
-    if (currentState === 'listening') {
-      stopListening();
-    } else {
-      // From idle, error, success, confirming, awaiting_name, processing — start listening
-      startListening();
-    }
-  }, [startListening, stopListening]);
-
-  const manualConfirm = useCallback(() => {
-    machineRef.current?.manualConfirm();
-  }, []);
-
-  const manualCancel = useCallback(() => {
-    machineRef.current?.manualCancel();
-  }, []);
-
-  const manualCorrectAmount = useCallback((amount: number) => {
-    machineRef.current?.manualCorrectAmount(amount);
-  }, []);
-
-  const submitText = useCallback((text: string) => {
-    machineRef.current?.handleTextInput(text);
-  }, []);
-
-  const reset = useCallback(() => {
-    machineRef.current?.reset();
-    setState((prev) => ({
-      ...prev,
-      state: 'idle',
-      transcript: '',
-      responseText: '',
-      pendingTransaction: null,
-      error: null,
-      debug: null,
-      micActive: false,
-    }));
-  }, []);
-
-  return {
-    state,
-    actions: {
-      toggleMic,
-      manualConfirm,
-      manualCancel,
-      manualCorrectAmount,
-      submitText,
-      reset,
-    },
-  };
+  return { state, actions: actionsRef.current };
 }

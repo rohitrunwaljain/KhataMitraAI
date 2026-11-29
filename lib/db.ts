@@ -82,8 +82,9 @@ function tx<T>(
           const transaction = db.transaction(storeName, mode);
           const store = transaction.objectStore(storeName);
           const request = fn(store);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
+          transaction.oncomplete = () => resolve(request.result);
+          transaction.onabort = () => reject(transaction.error ?? request.error ?? new Error('Storage transaction aborted'));
+          transaction.onerror = () => reject(transaction.error ?? request.error);
         } catch (err) {
           reject(err);
         }
@@ -104,12 +105,7 @@ function lsGet<T>(key: string): T[] {
 }
 
 function lsSet<T>(key: string, data: T[]): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch {
-    // storage full or blocked — silently fail
-  }
+  localStorage.setItem(key, JSON.stringify(data));
 }
 
 function lsGetObject<T>(key: string): T | null {
@@ -123,159 +119,88 @@ function lsGetObject<T>(key: string): T | null {
 }
 
 function lsSetObject<T>(key: string, data: T): void {
-  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
+// Fall back after an IndexedDB open failure. A failure after opening is
+// surfaced to the caller so a failed write cannot switch the active ledger.
+async function withStorage<T>(primary: () => Promise<T>, fallback: () => T): Promise<T> {
+  if (!isIndexedDBAvailable()) return fallback();
   try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch {
-    // silently fail
+    return await primary();
+  } catch (error) {
+    if (!dbFailed) throw error;
+    return fallback();
   }
 }
 
-// ─── Transaction operations (with fallback) ───
+function mergeRecords<T extends { id: string }>(legacy: T[], primary: T[]): T[] {
+  return [...new Map([...legacy, ...primary].map((record) => [record.id, record])).values()];
+}
+
+function updateFallback<T extends { id: string }>(key: string, record: T): void {
+  lsSet(key, mergeRecords(lsGet<T>(key), [record]));
+}
+
+function removeFallback<T extends { id: string }>(key: string, id?: string): void {
+  const records = lsGet<T>(key);
+  const remaining = id ? records.filter((record) => record.id !== id) : [];
+  if (remaining.length !== records.length) lsSet(key, remaining);
+}
 
 export async function getAllTransactions(): Promise<Transaction[]> {
-  if (!isIndexedDBAvailable()) {
-    return lsGet<Transaction>(LS_TX_KEY).sort((a, b) => b.createdAt - a.createdAt);
-  }
-  try {
-    const result = await tx<Transaction[]>(TX_STORE, 'readonly', (s) => s.getAll());
-    return (result || []).sort((a, b) => b.createdAt - a.createdAt);
-  } catch {
-    dbFailed = true;
-    return lsGet<Transaction>(LS_TX_KEY).sort((a, b) => b.createdAt - a.createdAt);
-  }
+  const primary = await withStorage(() => tx<Transaction[]>(TX_STORE, 'readonly', (s) => s.getAll()), () => []);
+  return mergeRecords(lsGet<Transaction>(LS_TX_KEY), primary).sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function addTransaction(transaction: Transaction): Promise<void> {
-  if (!isIndexedDBAvailable()) {
-    const txs = lsGet<Transaction>(LS_TX_KEY);
-    txs.push(transaction);
-    lsSet(LS_TX_KEY, txs);
-    return;
-  }
-  try {
-    await tx(TX_STORE, 'readwrite', (s) => s.add(transaction));
-  } catch {
-    dbFailed = true;
-    const txs = lsGet<Transaction>(LS_TX_KEY);
-    txs.push(transaction);
-    lsSet(LS_TX_KEY, txs);
-  }
+  if (!Number.isFinite(transaction.amount) || transaction.amount <= 0) throw new Error('Invalid amount');
+  await withStorage<unknown>(
+    () => tx(TX_STORE, 'readwrite', (s) => s.add(transaction)),
+    () => updateFallback(LS_TX_KEY, transaction),
+  );
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
-  if (!isIndexedDBAvailable()) {
-    const txs = lsGet<Transaction>(LS_TX_KEY).filter((t) => t.id !== id);
-    lsSet(LS_TX_KEY, txs);
-    return;
-  }
-  try {
-    await tx(TX_STORE, 'readwrite', (s) => s.delete(id));
-  } catch {
-    dbFailed = true;
-    const txs = lsGet<Transaction>(LS_TX_KEY).filter((t) => t.id !== id);
-    lsSet(LS_TX_KEY, txs);
-  }
+  await withStorage(() => tx(TX_STORE, 'readwrite', (s) => s.delete(id)), () => undefined);
+  removeFallback<Transaction>(LS_TX_KEY, id);
 }
 
 export async function clearAllTransactions(): Promise<void> {
-  if (!isIndexedDBAvailable()) {
-    lsSet(LS_TX_KEY, []);
-    return;
-  }
-  try {
-    await tx(TX_STORE, 'readwrite', (s) => s.clear());
-  } catch {
-    dbFailed = true;
-    lsSet(LS_TX_KEY, []);
-  }
+  await withStorage(() => tx(TX_STORE, 'readwrite', (s) => s.clear()), () => undefined);
+  removeFallback<Transaction>(LS_TX_KEY);
 }
 
-// ─── Party operations (with fallback) ───
-
 export async function getAllParties(): Promise<Party[]> {
-  if (!isIndexedDBAvailable()) {
-    return lsGet<Party>(LS_PARTY_KEY);
-  }
-  try {
-    const result = await tx<Party[]>(PARTY_STORE, 'readonly', (s) => s.getAll());
-    return result || [];
-  } catch {
-    dbFailed = true;
-    return lsGet<Party>(LS_PARTY_KEY);
-  }
+  const primary = await withStorage(() => tx<Party[]>(PARTY_STORE, 'readonly', (s) => s.getAll()), () => []);
+  return mergeRecords(lsGet<Party>(LS_PARTY_KEY), primary);
 }
 
 export async function upsertParty(party: Party): Promise<void> {
-  if (!isIndexedDBAvailable()) {
-    const parties = lsGet<Party>(LS_PARTY_KEY);
-    const idx = parties.findIndex((p) => p.id === party.id);
-    if (idx >= 0) parties[idx] = party;
-    else parties.push(party);
-    lsSet(LS_PARTY_KEY, parties);
-    return;
-  }
-  try {
-    await tx(PARTY_STORE, 'readwrite', (s) => s.put(party));
-  } catch {
-    dbFailed = true;
-    const parties = lsGet<Party>(LS_PARTY_KEY);
-    const idx = parties.findIndex((p) => p.id === party.id);
-    if (idx >= 0) parties[idx] = party;
-    else parties.push(party);
-    lsSet(LS_PARTY_KEY, parties);
-  }
+  await withStorage<unknown>(
+    () => tx(PARTY_STORE, 'readwrite', (s) => s.put(party)),
+    () => updateFallback(LS_PARTY_KEY, party),
+  );
 }
 
 export async function clearAllParties(): Promise<void> {
-  if (!isIndexedDBAvailable()) {
-    lsSet(LS_PARTY_KEY, []);
-    return;
-  }
-  try {
-    await tx(PARTY_STORE, 'readwrite', (s) => s.clear());
-  } catch {
-    dbFailed = true;
-    lsSet(LS_PARTY_KEY, []);
-  }
+  await withStorage(() => tx(PARTY_STORE, 'readwrite', (s) => s.clear()), () => undefined);
+  removeFallback<Party>(LS_PARTY_KEY);
 }
 
-// ─── Settings operations (with fallback) ───
-
 export async function getSettings(): Promise<AppSettings> {
-  if (!isIndexedDBAvailable()) {
-    const result = lsGetObject<AppSettings>(LS_SETTINGS_KEY);
-    return result ? { ...DEFAULT_SETTINGS, ...result } : { ...DEFAULT_SETTINGS };
-  }
-  try {
-    const result = await tx<{ key: string; value: AppSettings } | undefined>(
-      SETTINGS_STORE,
-      'readonly',
-      (s) => s.get(SETTINGS_KEY),
-    );
-    if (result?.value) {
-      return { ...DEFAULT_SETTINGS, ...result.value };
-    }
-  } catch {
-    dbFailed = true;
-  }
-  // Try localStorage as secondary fallback
-  const lsResult = lsGetObject<AppSettings>(LS_SETTINGS_KEY);
-  return lsResult ? { ...DEFAULT_SETTINGS, ...lsResult } : { ...DEFAULT_SETTINGS };
+  const result = await withStorage(
+    () => tx<{ key: string; value: AppSettings } | undefined>(SETTINGS_STORE, 'readonly', (s) => s.get(SETTINGS_KEY)),
+    () => undefined,
+  );
+  return { ...DEFAULT_SETTINGS, ...(result?.value ?? lsGetObject<AppSettings>(LS_SETTINGS_KEY)) };
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  // Always also save to localStorage as a backup
-  lsSetObject(LS_SETTINGS_KEY, settings);
-
-  if (!isIndexedDBAvailable()) return;
-  try {
-    await tx(SETTINGS_STORE, 'readwrite', (s) =>
-      s.put({ key: SETTINGS_KEY, value: settings }),
-    );
-  } catch {
-    dbFailed = true;
-  }
+  await withStorage<unknown>(
+    () => tx(SETTINGS_STORE, 'readwrite', (s) => s.put({ key: SETTINGS_KEY, value: settings })),
+    () => lsSetObject(LS_SETTINGS_KEY, settings),
+  );
 }
 
 export async function clearAllData(): Promise<void> {

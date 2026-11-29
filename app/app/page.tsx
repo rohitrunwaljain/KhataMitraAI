@@ -30,6 +30,8 @@ export default function AppPage() {
             receipts: s.todayReceipts,
             supplierPayments: s.todaySupplierPayments,
             totalUdhaar: s.totalUdhaarOutstanding,
+            udhaarGiven: s.todayUdhaarGiven,
+            udhaarRepaid: s.todayUdhaarRepaid,
           });
         }
         case 'today_sales': {
@@ -110,7 +112,7 @@ export default function AppPage() {
           <div className="mb-6">
             <h2 className="text-sm font-semibold text-navy mb-3 flex items-center gap-2">
               <span className="h-5 w-1 rounded-full bg-primary" />
-              Today's Summary
+              Today&apos;s Summary
             </h2>
             <DashboardCards stats={stats} />
           </div>

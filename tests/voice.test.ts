@@ -1,0 +1,174 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ConversationMachine, type PendingTransaction } from '../lib/voice/conversation';
+import { VoiceRecognizer } from '../lib/voice/speechRecognition';
+import { parseCommand } from '../lib/parser/parseCommand';
+import { extractAmount } from '../lib/parser/numbers';
+import { calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '../lib/calculations';
+import type { Transaction } from '../lib/types';
+
+function conversation(save?: (entry: PendingTransaction) => Promise<string>) {
+  const saved: PendingTransaction[] = [];
+  let spoken = '';
+  let resumeCount = 0;
+  let finishSpeech: () => void = () => assert.fail('No active speech');
+  const machine = new ConversationMachine({
+    onSpeak(text, done) { spoken = text; finishSpeech = done; },
+    async onSave(entry) {
+      const id = save ? await save(entry) : 'entry-1';
+      saved.push(entry);
+      return id;
+    },
+    async onQuery() { return { text: 'summary', speech: 'summary' }; },
+    onResumeListening() { resumeCount++; },
+  });
+  return {
+    machine, saved, spoken: () => spoken, resumes: () => resumeCount,
+    finish: () => finishSpeech(),
+  };
+}
+
+test('Udhaar collects the full name, rejects AI speech and saves only once after confirmation', async () => {
+  const { machine, saved, spoken, resumes, finish } = conversation();
+  machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+  assert.equal(machine.getPending()?.amount, 5000);
+  machine.manualConfirm();
+  assert.equal(resumes(), 0);
+  finish();
+  assert.equal(resumes(), 1);
+  assert.equal(machine.getState(), 'awaiting_name');
+  machine.manualConfirm();
+  machine.handleTranscript('Ramesh Kumar ke naam par');
+  assert.equal(machine.getPending()?.partyName, 'Ramesh Kumar');
+  assert.equal(machine.handleTranscript('haan'), false);
+  assert.equal(saved.length, 0);
+  finish();
+  assert.equal(machine.handleTranscript(spoken()), false);
+  assert.equal(machine.handleTranscript('save kar do'), false);
+  machine.handleTranscript('Haan, save kar do');
+  assert.equal(machine.getState(), 'saving');
+  machine.manualConfirm();
+  assert.equal(machine.handleTranscript('haan'), false);
+  await Promise.resolve();
+  assert.equal(saved.length, 1);
+  finish();
+  assert.equal(machine.getState(), 'success');
+  machine.manualConfirm();
+  assert.equal(saved.length, 1);
+});
+
+test('amount correction replaces the draft and requires another confirmation', async () => {
+  const { machine, saved, finish } = conversation();
+  machine.handleTranscript('Aaj 5000 rupaye ki bikri hui');
+  finish();
+  machine.handleTranscript('Nahi, 5500 rupaye');
+  finish();
+  assert.equal(saved.length, 0);
+  assert.equal(machine.getPending()?.amount, 5500);
+  machine.handleTranscript('हाँ सेव कर दो।');
+  await Promise.resolve();
+  assert.deepEqual(saved.map((entry) => entry.amount), [5500]);
+});
+
+test('cancel and unapproved alternative transcripts never write to storage', () => {
+  const { machine, saved, finish } = conversation();
+  machine.handleTranscript('Ramesh ko 800 rupaye udhaar diya');
+  finish();
+  machine.handleTranscript('background', ['background', 'haan save karo']);
+  finish();
+  machine.handleTranscript('कैंसल');
+  finish();
+  assert.equal(machine.getPending(), null);
+  assert.equal(saved.length, 0);
+});
+
+test('missing amount and name both block Save; failed database save retains the draft', async () => {
+  const { machine, saved, finish } = conversation(async () => { throw new Error('disk full'); });
+  machine.handleTranscript('udhaar diya');
+  finish();
+  machine.manualConfirm();
+  assert.equal(machine.getPending()?.amount, 0);
+  machine.manualCorrectAmount(800);
+  finish();
+  assert.equal(machine.getState(), 'awaiting_name');
+  machine.manualConfirm();
+  machine.handleTextInput('रमेश के नाम पर');
+  finish();
+  machine.manualConfirm();
+  await Promise.resolve();
+  await Promise.resolve();
+  finish();
+  assert.equal(machine.getPending()?.partyName, 'रमेश');
+  assert.equal(machine.getState(), 'confirming');
+  assert.equal(saved.length, 0);
+});
+
+test('common spoken amount variants are equivalent', () => {
+  const variants = {
+    'Two thousand five hundred rupees': 2500, 'Dhai hazaar rupaye': 2500,
+    'Do hazaar paanch sau rupaye': 2500, 'Pachis sau rupaye': 2500,
+    'ढाई हजार रुपये': 2500, 'पच्चीस सौ रुपये': 2500, 'Dedh hazaar': 1500,
+    'Pandrah sau': 1500, 'Saadhe paanch hazaar': 5500, 'Pachpan sau': 5500,
+    'Sawa teen hazaar': 3250, 'Sawa chaar hazaar': 4250,
+    'Paune das hazaar': 9750, 'Hazaar': 1000, 'Ek lakh': 100000,
+  };
+  for (const [phrase, amount] of Object.entries(variants)) assert.equal(extractAmount(phrase), amount, phrase);
+});
+
+test('Udhaar received back stays distinct from a receipt and balances the original party', () => {
+  const given = parseCommand('Ramesh ko 800 rupaye udhaar diya').transaction!;
+  const repaid = parseCommand('Ramesh se 300 rupaye udhaar wapas mile').transaction!;
+  assert.equal(given.type, 'udhaar_given');
+  assert.equal(repaid.type, 'udhaar_repaid');
+  const ledger: Transaction[] = [given, repaid].map((entry, index) => ({
+    ...entry, id: String(index), date: new Date().toISOString(), createdAt: index,
+  }));
+  assert.equal(calculatePartyBalance(ledger, 'Ramesh'), 500);
+  assert.equal(parseCommand('Ramesh paid back 300').transaction?.type, 'udhaar_repaid');
+  ledger.push({ ...ledger[1], amount: 999, id: '3', partyName: 'Suresh' });
+  ledger.push({ ...ledger[1], amount: 100, id: '4', partyName: '  ramesh  ' });
+  assert.equal(calculateTotalUdhaar(ledger), 400);
+  assert.deepEqual(getPartyNames(ledger), ['Ramesh', 'Suresh']);
+  assert.equal(parseCommand('Ramesh ka kitna udhaar baaki hai').query?.partyName, 'Ramesh');
+});
+
+test('recognizer isolates stale events and permission errors from the next browser session', () => {
+  class MockRecognition {
+    static instances: MockRecognition[] = [];
+    onstart?: () => void;
+    onend?: () => void;
+    onerror?: (event: { error: string }) => void;
+    aborts = 0;
+    constructor() { MockRecognition.instances.push(this); }
+    start() {}
+    abort() { this.aborts++; this.onend?.(); }
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true, value: { SpeechRecognition: MockRecognition },
+  });
+  try {
+    const events: string[] = [];
+    const recognizer = new VoiceRecognizer();
+    const handlers = {
+      onStart: () => events.push('start'),
+      onEnd: () => events.push('end'),
+      onError: (error: string) => events.push(error),
+    };
+    recognizer.start(handlers);
+    const first = MockRecognition.instances[0];
+    assert.deepEqual(events, []);
+    first.onerror?.({ error: 'not-allowed' });
+    recognizer.start(handlers);
+    const second = MockRecognition.instances[1];
+    first.onstart?.();
+    first.onend?.();
+    second.onstart?.();
+    second.onerror?.({ error: 'no-speech' });
+    second.onend?.();
+    assert.deepEqual(events, ['not-allowed', 'start', 'no-speech']);
+    assert.equal(first.aborts, 1);
+    assert.equal(second.aborts, 1);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window');
+  }
+});

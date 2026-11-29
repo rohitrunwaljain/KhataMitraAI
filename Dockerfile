@@ -4,7 +4,9 @@ FROM node:22-alpine AS base
 FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev=false
+RUN --mount=type=secret,id=registry_ca \
+    if [ -f /run/secrets/registry_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/registry_ca; fi; \
+    npm ci --include=dev --no-audit --no-fund
 
 # Stage 2: Build the application
 FROM base AS builder

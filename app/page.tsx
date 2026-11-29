@@ -118,7 +118,7 @@ function Hero() {
             <Sparkles className="h-3 w-3" /> BUILT FOR BHARAT
           </span>
           <h1 className="text-3xl md:text-5xl font-bold text-navy leading-tight mb-3">
-            India's Voice-First<br />Khata Book
+            India&apos;s Voice-First<br />Khata Book
           </h1>
           <p className="text-lg md:text-xl font-semibold text-teal mb-3">
             Ab Hisaab Likhna Nahi, Bas Bolna Hai!
@@ -223,7 +223,7 @@ function PhoneMockupDashboard() {
   return (
     <PhoneFrame className="w-[200px]">
       <div className="px-3 py-2 border-b border-border">
-        <p className="text-[10px] font-bold text-navy">Today's Summary</p>
+        <p className="text-[10px] font-bold text-navy">Today&apos;s Summary</p>
         <p className="text-[8px] text-muted-foreground">Demo data</p>
       </div>
       <div className="p-2.5 grid grid-cols-2 gap-1.5">
@@ -324,7 +324,7 @@ function Problem() {
     <section className="py-12 md:py-16 bg-secondary/30">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <h2 className="text-xl md:text-3xl font-bold text-navy text-center mb-2">Running a Dukaan Is Hard Enough.</h2>
-        <p className="text-sm md:text-base text-muted-foreground text-center mb-8">Managing Hisaab Shouldn't Be.</p>
+        <p className="text-sm md:text-base text-muted-foreground text-center mb-8">Managing Hisaab Shouldn&apos;t Be.</p>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {problems.map((p) => (
             <div key={p.title} className="rounded-xl border border-border bg-card p-3 md:p-4 hover:shadow-md transition-shadow">
@@ -529,14 +529,14 @@ function Features() {
     { icon: HandCoins, title: 'Customer-wise Udhaar', desc: 'Track who owes you and how much, customer by customer.' },
     { icon: BarChart3, title: 'Daily Business Summary', desc: 'Get instant summaries of sales, expenses and Udhaar.' },
     { icon: Languages, title: 'Hindi, Hinglish & English', desc: 'Speak naturally in your everyday language.' },
-    { icon: CheckCircle2, title: 'Voice Confirmation', desc: 'Mitra confirms every entry before saving. No mistakes.' },
+    { icon: CheckCircle2, title: 'Voice Confirmation', desc: 'Review and confirm every voice entry before saving.' },
   ];
   return (
     <section id="features" className="py-12 md:py-16">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <div className="text-center mb-8">
           <h2 className="text-xl md:text-3xl font-bold text-navy mb-2">Product Features</h2>
-          <p className="text-xs md:text-sm text-muted-foreground">Everything you need to manage your dukaan's hisaab</p>
+          <p className="text-xs md:text-sm text-muted-foreground">Everything you need to manage your dukaan&apos;s hisaab</p>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
           {features.map((f) => (
@@ -605,7 +605,7 @@ function WhoFor() {
       <div className="max-w-7xl mx-auto px-4 md:px-8">
         <div className="text-center mb-8">
           <h2 className="text-xl md:text-3xl font-bold text-navy mb-2">Who Is It For?</h2>
-          <p className="text-xs md:text-sm text-muted-foreground">Designed for India's small businesses</p>
+          <p className="text-xs md:text-sm text-muted-foreground">Designed for India&apos;s small businesses</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2.5 md:gap-4">
           {categories.map((cat) => (
@@ -714,7 +714,7 @@ function Footer() {
             <div className="space-y-1.5">
               <a href="#features" className="block text-xs text-white/50 hover:text-white transition-colors">Features</a>
               <a href="#how-it-works" className="block text-xs text-white/50 hover:text-white transition-colors">How It Works</a>
-              <a href="#who-its-for" className="block text-xs text-white/50 hover:text-white transition-colors">Who It's For</a>
+              <a href="#who-its-for" className="block text-xs text-white/50 hover:text-white transition-colors">Who It&apos;s For</a>
               <a href="#about" className="block text-xs text-white/50 hover:text-white transition-colors">About</a>
               <Link href="/app" className="block text-xs text-teal hover:text-teal/80 transition-colors font-medium">Launch App</Link>
             </div>
@@ -729,7 +729,7 @@ function Footer() {
         </div>
         <div className="border-t border-white/10 pt-4 flex flex-col md:flex-row justify-between items-center gap-2">
           <p className="text-xs text-white/40">© 2026 KhataMitra AI. Prototype — not a finished product.</p>
-          <p className="text-xs text-white/40">Privacy: Your data never leaves your device.</p>
+          <p className="text-xs text-white/40">Ledger entries are stored in this browser. Your browser may send audio to its speech recognition provider.</p>
         </div>
       </div>
     </footer>

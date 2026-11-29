@@ -3,7 +3,7 @@
 **Ab Hisaab Likhna Nahi, Bas Bolna Hai!**
 **Dukaan Aap Sambhalo, Hisaab KhataMitra Sambhale!**
 
-KhataMitra AI is a voice-first digital Bahi Khata (ledger) for Indian kirana shopkeepers, small retailers, and micro-business owners. It acts as a personal AI Munim — shopkeepers speak their transactions in Hindi, Hinglish, or English, and KhataMitra records, confirms, and saves them automatically.
+KhataMitra AI is a voice-first digital Bahi Khata (ledger) for Indian kirana shopkeepers, small retailers, and micro-business owners. It acts as a personal AI Munim — shopkeepers speak their transactions in Hindi, Hinglish, or English, and KhataMitra prepares a draft and records it after the merchant confirms.
 
 ## Features
 
@@ -18,7 +18,7 @@ KhataMitra AI is a voice-first digital Bahi Khata (ledger) for Indian kirana sho
 - **Weekly performance chart** — Sales vs expenses visualization
 - **Voice queries** — Ask "Aaj ki bikri kitni?" and get spoken answers
 - **Manual entry** — Form-based entry as an accessibility alternative
-- **Local persistence** — All data stored in browser IndexedDB, works offline after load
+- **Local persistence** — Ledger data is stored in your browser. Browser voice recognition may require an internet connection.
 - **Premium fintech UI** — Navy blue, teal, and orange palette with responsive design
 
 ## Quick Start
@@ -31,14 +31,14 @@ docker compose up --build
 
 The app will be available at http://localhost:3000
 
-No API keys or external services required.
+No API keys or sign-in are required. The browser speech service may require an internet connection.
 
 ### Option 2: Native Node.js (Hostinger / Local Development)
 
 **Requirements:** Node.js 22 LTS, npm
 
 ```bash
-npm install
+npm ci
 npm run build
 npm start
 ```
@@ -48,7 +48,7 @@ The app will be available at http://localhost:3000
 ### Option 3: Development Mode
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -57,8 +57,8 @@ npm run dev
 **Important:** Voice features require **Google Chrome** or **Microsoft Edge** browser. Firefox does not support the Web Speech Recognition API.
 
 1. Open the app in Chrome or Edge
-2. Allow microphone permission when prompted
-3. Tap the microphone button
+2. Tap the microphone button
+3. Allow microphone permission when prompted, then wait for **Listening**
 4. Speak a command, e.g., "Aaj 5000 rupaye ki bikri hui"
 5. Listen to the confirmation
 6. Say "Haan" to save, or "Nahi, [new amount]" to correct
@@ -163,3 +163,24 @@ docker compose up --build
 ## License
 
 Built for Scaler x Wispr Flow — Build Out Loud Hackathon, Round 2.
+
+### Voice acceptance checks
+
+Open `/app` in desktop Chrome, Android Chrome and desktop Edge. Use HTTPS or
+`localhost`, allow the microphone on the first tap and speak when the status
+changes to **Listening**. If voice is unavailable, use **Manual Entry** or
+the typed reply field for a pending entry.
+
+- Say “Aaj paanch hazaar udhaar diye”, wait for the name prompt, then wait
+  several seconds before saying “Rahul ke naam par”. Wait for the confirmation
+  prompt and say “Haan, save kar do”. Check for exactly one ₹5,000 entry.
+- Record a ₹5,000 sale, reply “Nahi, 5500 rupaye”, and check that ₹5,500 is
+  displayed before confirming. Try silence and Cancel on separate entries.
+- Give Ramesh ₹800 in Udhaar and record a ₹300 Udhaar repayment. Verify ₹500
+  outstanding in the Udhaar view and by asking for Ramesh's balance.
+- Let a confirmation window expire, then use the existing draft to confirm or
+  correct it. Try denying the microphone and confirming a complete draft by hand.
+- Refresh, then reopen the same origin in the same browser profile. Check
+  entries, customer balances, settings and dashboard totals.
+- Open Voice Debug for timestamps, browser recognition events and transcripts.
+  The panel stays in the page and may contain merchant names and amounts.

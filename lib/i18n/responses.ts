@@ -193,6 +193,8 @@ export interface SummaryData {
   receipts: number;
   supplierPayments: number;
   totalUdhaar: number;
+  udhaarGiven?: number;
+  udhaarRepaid?: number;
 }
 
 export function todaySummary(data: SummaryData): ResponseTemplate {
@@ -218,6 +220,15 @@ export function todaySummary(data: SummaryData): ResponseTemplate {
   if (data.supplierPayments > 0) {
     parts.push(`supplier payment ${data.supplierPayments}`);
     speechParts.push(`सप्लायर भुगतान ${data.supplierPayments} रुपये`);
+  }
+
+  if (data.udhaarGiven) {
+    parts.push(`udhaar diya ${data.udhaarGiven}`);
+    speechParts.push(`उधार दिया ${data.udhaarGiven} रुपये`);
+  }
+  if (data.udhaarRepaid) {
+    parts.push(`udhaar wapas ${data.udhaarRepaid}`);
+    speechParts.push(`उधार वापस ${data.udhaarRepaid} रुपये`);
   }
 
   const summaryText = parts.length > 0

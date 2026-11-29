@@ -13,7 +13,7 @@ import {
   saveFailure,
   type ResponseTemplate,
 } from '../i18n/responses';
-import { parseCommand } from '../parser/parseCommand';
+import { normalize, parseCommand } from '../parser/parseCommand';
 
 /**
  * Conversation state machine for the voice-first workflow.
@@ -36,6 +36,7 @@ export type ConversationState =
   | 'confirming'
   | 'awaiting_name'
   | 'speaking'
+  | 'saving'
   | 'success'
   | 'error';
 
@@ -70,6 +71,7 @@ export interface DebugInfo {
   state: ConversationState;
   micActive?: boolean;
   recognitionError?: string;
+  events?: string[];
 }
 
 export type ConversationListener = (event: ConversationEvent) => void;
@@ -102,598 +104,287 @@ const COMMAND_WORDS = new Set([
   'aaj', 'kal', 'supplier', 'vendor',
 ]);
 
-/**
- * Common Indian names that might be spoken as standalone words.
- * This is NOT exhaustive — any short non-command word is accepted as a name.
- */
-const COMMON_NAMES = new Set([
-  'ramesh', 'suresh', 'amit', 'sunita', 'rajesh', 'mahesh', 'deepak',
-  'vikram', 'sandeep', 'manoj', 'pradeep', 'anjali', 'priya', 'kavita',
-  'rohit', 'rahul', 'ajay', 'vijay', 'sanjay', 'ashok', 'mohan', 'sohan',
-  'rahim', 'ali', 'akbar', 'sultan', 'imran', 'khan', 'yusuf',
-  'narayan', 'gopal', 'krishna', 'radha', 'sitaram', 'bharat',
-]);
-
-/**
- * Try to extract a person's name from a short transcript.
- * In the awaiting_name state, we accept:
- *   - A standalone name: "Ramesh", "Suresh", "Amit"
- *   - A name with a particle: "Ramesh ko", "Ramesh ne"
- *   - A multi-word name: "Ramesh Kumar", "Sunita Devi"
- * Returns undefined if the text looks like a command, not a name.
- */
 function extractStandaloneName(text: string): string | undefined {
-  const normalized = text.toLowerCase().trim();
-
-  // Filter out pure command phrases
-  const words = normalized.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return undefined;
-
-  // If every word is a command word, this isn't a name
-  const nonCommandWords = words.filter((w) => {
-    // Strip trailing punctuation
-    const clean = w.replace(/[।,.?!]/g, '');
-    return !COMMAND_WORDS.has(clean);
-  });
-  if (nonCommandWords.length === 0) return undefined;
-
-  // If the text is 1-3 words and not all command words, treat as a name
-  // Capitalize first letter of each word
-  const nameWords = nonCommandWords.map((w) => {
-    const clean = w.replace(/[।,.?!]/g, '');
-    return clean.charAt(0).toUpperCase() + clean.slice(1);
-  });
-
-  return nameWords.join(' ');
+  const name = text.trim().replace(/[।,.?!]+$/u, '')
+    .replace(/\s+(?:ke naam par|(?:ko|ne|se)(?: udhaa?r (?:diya|diye))?|के नाम पर|को(?: उधार दि[यए]ा?)?|ने|से)$/iu, '');
+  const words = name.split(/\s+/);
+  if (words.length > 4 || words.some((word) =>
+    !/^\p{L}[\p{L}\p{M}'’-]*$/u.test(word) || COMMAND_WORDS.has(word.toLowerCase())
+      || /^(?:हाँ|हां|नहीं|नही|सेव|ठीक|मित्र|रुपये)$/u.test(word))) return undefined;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
-/**
- * Check if a parse result's transaction intent makes sense, or if the
- * transcript was garbled. Returns a better intent if alternatives exist.
- */
-function tryParseWithAlternatives(
-  transcript: string,
-  alternatives?: string[],
-): ReturnType<typeof parseCommand> {
-  const primary = parseCommand(transcript);
-
-  // If primary intent is meaningful (not unknown), use it
-  if (primary.intent !== 'unknown') {
-    return primary;
-  }
-
-  // Try alternatives to find a meaningful parse
-  if (alternatives && alternatives.length > 1) {
-    for (let i = 1; i < alternatives.length; i++) {
-      const altResult = parseCommand(alternatives[i]);
-      if (altResult.intent !== 'unknown') {
-        return altResult;
-      }
-    }
-  }
-
-  return primary;
-}
+const EXPLICIT_CONFIRMATION = /^(?:(?:haan|han|yes|हाँ|हां)(?:[ ,]+(?:save|सेव)(?: (?:kar do|karo|कर दो|करो))?)?|(?:save|सेव) (?:kar do|karo|it|कर दो|करो)|confirm(?: karo)?|कन्फर्म)$/iu;
 
 export class ConversationMachine {
   private state: ConversationState = 'idle';
   private pending: PendingTransaction | null = null;
   private listeners: Set<ConversationListener> = new Set();
-  private config: ConversationConfig;
-  private timeoutHandle: ReturnType<typeof setTimeout> | null = null;
-  private readonly TIMEOUT_MS = 30000;
   private unclearCount = 0;
-  private readonly MAX_UNCLEAR = 2;
   private lastSpokenText = '';
   private echoGuardUntil = 0;
-  private readonly ECHO_GUARD_MS = 3000;
-  private isSaving = false;
+  private speechSequence = 0;
+  private speaking = false;
+  private disposed = false;
+  private needsAmount = false;
   private lastDebug: DebugInfo | null = null;
 
-  constructor(config: ConversationConfig) {
-    this.config = config;
-  }
+  constructor(private readonly config: ConversationConfig) {}
 
   subscribe(listener: ConversationListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  getState(): ConversationState {
-    return this.state;
-  }
+  getState(): ConversationState { return this.state; }
+  getPending(): PendingTransaction | null { return this.pending; }
+  getLastDebug(): DebugInfo | null { return this.lastDebug; }
 
-  getPending(): PendingTransaction | null {
-    return this.pending;
-  }
-
-  getLastDebug(): DebugInfo | null {
-    return this.lastDebug;
+  isBusy(): boolean {
+    return this.speaking || this.state === 'saving' || this.state === 'processing';
   }
 
   private setState(state: ConversationState, partial?: Partial<ConversationEvent>): void {
+    if (this.disposed) return;
     this.state = state;
-    this.emit({ state, ...partial });
+    if (this.lastDebug) this.lastDebug = { ...this.lastDebug, state };
+    this.emit({ state, debug: this.lastDebug ?? undefined, ...partial });
   }
 
   private emit(event: ConversationEvent): void {
-    this.listeners.forEach((l) => l(event));
+    this.listeners.forEach((listener) => listener(event));
   }
 
-  private startTimeout(): void {
-    this.clearTimeout();
-    this.timeoutHandle = setTimeout(() => {
-      this.handleTimeout();
-    }, this.TIMEOUT_MS);
+  private restingState(): ConversationState {
+    if (!this.pending) return 'idle';
+    return this.requiresName() && !this.needsAmount ? 'awaiting_name' : 'confirming';
   }
 
-  private clearTimeout(): void {
-    if (this.timeoutHandle) {
-      clearTimeout(this.timeoutHandle);
-      this.timeoutHandle = null;
-    }
+  private requiresName(): boolean {
+    return !!this.pending && !this.pending.partyName
+      && ['udhaar_given', 'udhaar_repaid'].includes(this.pending.type);
   }
 
-  /**
-   * After TTS finishes, either resume listening automatically or
-   * fall back to a state where the mic button is tappable.
-   */
-  private resumeAfterSpeech(): void {
-    if (this.config.onResumeListening) {
-      this.setState(this.state === 'awaiting_name' ? 'awaiting_name' : 'listening');
-      this.config.onResumeListening();
-      this.startTimeout();
-    } else {
-      this.setState(this.state === 'awaiting_name' ? 'awaiting_name' : 'confirming');
-    }
-  }
-
-  /** User tapped the mic button to start listening. */
-  startListening(): void {
-    this.pending = null;
-    this.unclearCount = 0;
-    this.isSaving = false;
-    this.setState('listening');
-  }
-
-  /**
-   * Check if a transcript is likely an echo of the AI's own TTS output.
-   * During the echo guard window, transcripts that closely match the
-   * last spoken text are rejected.
-   */
   private isEcho(transcript: string): boolean {
-    if (Date.now() > this.echoGuardUntil) return false;
-    if (!this.lastSpokenText) return false;
-
-    const normalize = (s: string) => s.toLowerCase().replace(/[^\w\s\u0900-\u097F]/g, '').trim();
-    const t = normalize(transcript);
-    const s = normalize(this.lastSpokenText);
-
-    if (!t || !s) return false;
-
-    // Exact match
-    if (t === s) return true;
-
-    // Transcript is a substring of spoken text (partial echo)
-    if (t.length > 3 && s.includes(t)) return true;
-
-    // High overlap: check if most words in transcript appear in spoken text
-    const tWords = t.split(/\s+/);
-    const sWords = new Set(s.split(/\s+/));
-    const matches = tWords.filter((w) => sWords.has(w)).length;
-    if (tWords.length >= 2 && matches / tWords.length >= 0.8) return true;
-
-    return false;
+    const clean = (text: string) => normalize(text).replace(/[^\p{L}\p{M}\p{N} ]/gu, '').trim();
+    const spoken = clean(this.lastSpokenText);
+    const heard = clean(transcript);
+    if (Date.now() >= this.echoGuardUntil || heard.length <= 3) return false;
+    if (spoken.includes(heard)) return true;
+    // A Hindi prompt can be transcribed in Roman Hindi or with the final vowel changed.
+    const savePrompt = /(?:सेव कर दूँ|save kar doon)/iu.test(this.lastSpokenText);
+    return savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard);
   }
 
-  /** Called when the recognizer produces a final transcript. */
-  handleTranscript(transcript: string, alternatives?: string[]): void {
-    // Echo guard: reject transcripts that match recent TTS output
+  handleTranscript(transcript: string, alternatives?: string[]): boolean {
+    if (this.isBusy() || this.disposed) return false;
     if (this.isEcho(transcript)) {
-      this.emitDebug(transcript, alternatives, 'echo-rejected');
+      this.log('echo-rejected');
+      return false;
+    }
+    this.process(transcript, alternatives);
+    return true;
+  }
+
+  private process(transcript: string, alternatives?: string[]): void {
+    const previous = this.restingState();
+    const parsed = parseCommand(transcript);
+    const alternativesParsed = (alternatives ?? []).slice(1).map(parseCommand).filter((item) => item.intent === 'record');
+    const candidate = alternativesParsed[0]?.transaction;
+    const consistent = candidate && alternativesParsed.every(({ transaction }) =>
+      transaction?.type === candidate.type && transaction.amount === candidate.amount
+        && transaction.partyName === candidate.partyName);
+    const primary = previous === 'idle' && parsed.intent === 'unknown' && !this.pending && consistent
+      ? alternativesParsed[0] : parsed;
+    const explicitConfirm = EXPLICIT_CONFIRMATION.test(normalize(transcript).replace(/[।.!]+$/u, ''));
+    this.updateDebug({
+      rawTranscript: transcript, alternatives, normalizedText: normalize(transcript),
+      intent: primary.intent, parsedAmount: primary.transaction?.amount ?? primary.correctedAmount ?? null,
+      detectedPartyName: primary.transaction?.partyName,
+    });
+    if (primary.intent === 'cancel') {
+      this.manualCancel();
       return;
     }
-
-    this.clearTimeout();
-
-    // If we're awaiting a name, handle name capture directly
-    if (this.state === 'awaiting_name') {
-      this.handleNameCapture(transcript, alternatives);
+    if (explicitConfirm && previous === 'confirming' && !this.needsAmount) {
+      this.manualConfirm();
+      return;
+    }
+    if (previous === 'awaiting_name') {
+      const name = extractStandaloneName(transcript);
+      if (name && (primary.intent === 'unknown' || primary.intent === 'record')) {
+        this.applyName(name);
+      } else {
+        this.retry(missingPartyName(this.pending!.type));
+      }
       return;
     }
 
     this.setState('processing', { transcript });
-    const result = tryParseWithAlternatives(transcript, alternatives);
-
-    // Emit debug info
-    this.emitDebug(transcript, alternatives, undefined, result);
-
-    switch (result.intent) {
+    switch (primary.intent) {
       case 'record':
-        this.handleRecordIntent(result.transaction!);
-        break;
-      case 'confirm':
-        this.handleConfirmIntent();
-        break;
-      case 'cancel':
-        this.handleCancelIntent();
+        this.handleRecordIntent(primary.transaction!);
         break;
       case 'correct':
-        this.handleCorrectIntent(result.correctedAmount!);
+        if (this.pending) {
+          if (primary.correctionAmbiguous) this.retry(missingAmount());
+          else this.applyAmount(primary.correctedAmount!);
+          break;
+        }
+        this.retry(unclear());
         break;
       case 'query':
-        this.handleQueryIntent(result.query!);
+        void this.handleQueryIntent(primary.query!);
         break;
       default:
-        this.handleUnknownIntent();
-        break;
+        this.retry(this.needsAmount ? missingAmount() : unclear());
     }
-  }
-
-  /**
-   * Handle name capture when in awaiting_name state.
-   * Accepts a standalone name without requiring transaction keywords.
-   */
-  private handleNameCapture(transcript: string, alternatives?: string[]): void {
-    const name = extractStandaloneName(transcript);
-
-    if (name) {
-      // Got a name — update the pending transaction and confirm
-      this.pending = { ...this.pending!, partyName: name };
-      this.unclearCount = 0;
-
-      const resp = confirmTransaction(this.pending.type, this.pending.amount, name);
-      this.setState('confirming', {
-        pendingTransaction: this.pending,
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-      });
-      this.speak(resp.speech, () => {
-        this.resumeAfterSpeech();
-      });
-      return;
-    }
-
-    // Could not extract a name — try alternatives if available
-    if (alternatives && alternatives.length > 1) {
-      for (let i = 1; i < alternatives.length; i++) {
-        const altName = extractStandaloneName(alternatives[i]);
-        if (altName) {
-          this.pending = { ...this.pending!, partyName: altName };
-          this.unclearCount = 0;
-          const resp = confirmTransaction(this.pending.type, this.pending.amount, altName);
-          this.setState('confirming', {
-            pendingTransaction: this.pending,
-            responseText: resp.text,
-            responseSpeech: resp.speech,
-          });
-          this.speak(resp.speech, () => {
-            this.resumeAfterSpeech();
-          });
-          return;
-        }
-      }
-    }
-
-    // Name not understood — ask again
-    this.unclearCount++;
-    if (this.unclearCount > this.MAX_UNCLEAR) {
-      this.unclearCount = 0;
-      this.pending = null;
-      const resp = maxRetriesReached();
-      this.setState('idle', {
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-        pendingTransaction: null,
-      });
-      this.speak(resp.speech, () => {
-        this.setState('idle');
-      });
-      return;
-    }
-
-    const resp = missingPartyName(this.pending?.type ?? 'udhaar_given');
-    this.setState('awaiting_name', {
-      pendingTransaction: this.pending,
-      responseText: resp.text,
-      responseSpeech: resp.speech,
-    });
-    this.speak(resp.speech, () => {
-      this.resumeAfterSpeech();
-    });
   }
 
   private handleRecordIntent(tx: ParsedTransaction): void {
     this.unclearCount = 0;
-
-    if (tx.amount === 0) {
-      const resp = missingAmount();
-      this.pending = {
-        type: tx.type,
-        amount: 0,
-        description: tx.description,
-        partyName: tx.partyName,
-        paymentMethod: tx.paymentMethod,
-      };
-      this.setState('confirming', {
-        pendingTransaction: this.pending,
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-      });
-      this.speak(resp.speech, () => {
-        this.resumeAfterSpeech();
-      });
-      return;
-    }
-
-    // For udhaar types, require a party name
-    if ((tx.type === 'udhaar_given' || tx.type === 'udhaar_repaid') && !tx.partyName) {
-      const resp = missingPartyName(tx.type);
-      this.pending = {
-        type: tx.type,
-        amount: tx.amount,
-        description: tx.description,
-        partyName: undefined,
-        paymentMethod: tx.paymentMethod,
-      };
-      this.setState('awaiting_name', {
-        pendingTransaction: this.pending,
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-      });
-      this.speak(resp.speech, () => {
-        this.resumeAfterSpeech();
-      });
-      return;
-    }
-
-    // If amount is ambiguous, ask for clarification before saving
-    if (tx.amountAmbiguous && tx.amountAlternatives && tx.amountAlternatives.length > 0) {
-      const resp = ambiguousAmount(tx.amount, tx.amountAlternatives);
-      this.pending = {
-        type: tx.type,
-        amount: tx.amount,
-        description: tx.description,
-        partyName: tx.partyName,
-        paymentMethod: tx.paymentMethod,
-      };
-      this.setState('confirming', {
-        pendingTransaction: this.pending,
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-      });
-      this.speak(resp.speech, () => {
-        this.resumeAfterSpeech();
-      });
-      return;
-    }
-
+    this.needsAmount = tx.amount === 0 || !!tx.amountAmbiguous;
     this.pending = {
-      type: tx.type,
-      amount: tx.amount,
-      description: tx.description,
-      partyName: tx.partyName,
-      paymentMethod: tx.paymentMethod,
+      type: tx.type, amount: this.needsAmount ? 0 : tx.amount,
+      description: tx.description, partyName: tx.partyName, paymentMethod: tx.paymentMethod,
     };
-
-    const resp = confirmTransaction(tx.type, tx.amount, tx.partyName);
-    this.setState('confirming', {
-      pendingTransaction: this.pending,
-      responseText: resp.text,
-      responseSpeech: resp.speech,
-    });
-    this.speak(resp.speech, () => {
-      this.resumeAfterSpeech();
-    });
+    const clarification = tx.amountAmbiguous && tx.amountAlternatives?.length
+      ? ambiguousAmount(tx.amount, tx.amountAlternatives) : undefined;
+    this.promptPending(clarification);
   }
 
-  private handleConfirmIntent(): void {
-    // Only allow confirmation when in the confirming state
-    if (this.state !== 'confirming') {
-      return;
-    }
+  private promptPending(clarification?: ResponseTemplate): void {
+    const tx = this.pending!;
+    const response = clarification ?? (this.needsAmount ? missingAmount()
+      : this.requiresName() ? missingPartyName(tx.type)
+      : confirmTransaction(tx.type, tx.amount, tx.partyName));
+    this.speak(response, this.restingState(), true);
+  }
 
-    if (!this.pending || this.pending.amount === 0) {
-      this.handleUnknownIntent();
-      return;
-    }
-
-    // Prevent double-save
-    if (this.isSaving) return;
-    this.isSaving = true;
-
+  manualConfirm(): void {
     const tx = this.pending;
-    this.setState('speaking', { pendingTransaction: this.pending });
-
-    this.config
-      .onSave(tx)
-      .then((id) => {
-        const resp = success(tx.type, tx.amount, tx.partyName);
-        this.pending = null;
-        this.isSaving = false;
-        this.setState('success', {
-          savedTransactionId: id,
-          responseText: resp.text,
-          responseSpeech: resp.speech,
-          pendingTransaction: null,
-        });
-        this.speak(resp.speech, () => {
-          this.setState('idle');
-        });
-      })
-      .catch(() => {
-        const resp = saveFailure();
-        this.isSaving = false;
-        this.setState('error', {
-          responseText: resp.text,
-          responseSpeech: resp.speech,
-          error: 'save-failed',
-        });
-        this.speak(resp.speech, () => {
-          this.setState('idle');
-        });
-      });
+    if (this.isBusy() || this.disposed || !tx || this.needsAmount || this.requiresName()) return;
+    this.setState('saving', { pendingTransaction: tx, error: '' });
+    this.log('save-started');
+    void this.save(tx);
   }
 
-  private handleCancelIntent(): void {
-    const resp = cancelled();
-    this.pending = null;
-    this.unclearCount = 0;
-    this.setState('idle', {
-      responseText: resp.text,
-      responseSpeech: resp.speech,
-      pendingTransaction: null,
-    });
-    this.speak(resp.speech, () => {
-      this.setState('idle');
-    });
-  }
-
-  private handleCorrectIntent(newAmount: number): void {
-    if (!this.pending) {
-      this.handleUnknownIntent();
+  private async save(tx: PendingTransaction): Promise<void> {
+    let id: string;
+    try {
+      id = await this.config.onSave(tx);
+    } catch {
+      if (this.disposed) return;
+      this.log('save-failed');
+      this.speak(saveFailure(), this.restingState());
       return;
     }
+    if (this.disposed) return;
+    this.pending = null;
+    this.log('save-committed');
+    this.speak(success(tx.type, tx.amount, tx.partyName), 'success', false, id);
+  }
 
-    this.pending = { ...this.pending, amount: newAmount };
-    const resp = correctedAmount(this.pending.type, newAmount, this.pending.partyName);
-    this.setState('confirming', {
-      pendingTransaction: this.pending,
-      responseText: resp.text,
-      responseSpeech: resp.speech,
-    });
-    this.speak(resp.speech, () => {
-      this.resumeAfterSpeech();
-    });
+  manualCancel(): void {
+    if (this.state === 'saving' || this.speaking || this.disposed) return;
+    this.pending = null;
+    this.needsAmount = false;
+    this.unclearCount = 0;
+    this.speak(cancelled(), 'idle');
+  }
+
+  private applyAmount(amount: number): void {
+    if (!this.pending || !Number.isFinite(amount) || amount <= 0) return;
+    this.pending = { ...this.pending, amount, description: '' };
+    this.needsAmount = false;
+    this.unclearCount = 0;
+    const response = this.requiresName() ? undefined
+      : correctedAmount(this.pending.type, amount, this.pending.partyName);
+    this.promptPending(response);
+  }
+
+  manualCorrectAmount(amount: number): void {
+    if (!this.isBusy()) this.applyAmount(amount);
+  }
+
+  private applyName(name: string): void {
+    this.pending = { ...this.pending!, partyName: name };
+    this.updateDebug({ detectedPartyName: name });
+    this.unclearCount = 0;
+    this.promptPending();
+  }
+
+  manualCorrectName(text: string): boolean {
+    if (this.isBusy() || this.disposed || !this.pending) return false;
+    const name = extractStandaloneName(text);
+    if (!name) return false;
+    this.applyName(name);
+    return true;
   }
 
   private async handleQueryIntent(query: { type: string; partyName?: string }): Promise<void> {
     try {
       const result = await this.config.onQuery(query);
-      this.setState('speaking', {
-        responseText: result.text,
-        responseSpeech: result.speech,
-      });
-      this.speak(result.speech, () => {
-        this.setState('idle');
-      });
+      this.speak(result, this.restingState());
     } catch {
-      this.handleUnknownIntent();
+      this.retry(unclear());
     }
   }
 
-  private handleUnknownIntent(): void {
+  private retry(response: ResponseTemplate): void {
     this.unclearCount++;
-    if (this.unclearCount > this.MAX_UNCLEAR) {
-      // After max retries, return to ready/idle state
-      this.unclearCount = 0;
-      const resp = maxRetriesReached();
-      this.pending = null;
-      this.setState('idle', {
-        responseText: resp.text,
-        responseSpeech: resp.speech,
-        pendingTransaction: null,
-      });
-      this.speak(resp.speech, () => {
-        this.setState('idle');
-      });
-      return;
-    }
-
-    const resp = unclear();
-    this.setState('confirming', {
-      pendingTransaction: this.pending,
-      responseText: resp.text,
-      responseSpeech: resp.speech,
-    });
-    this.speak(resp.speech, () => {
-      this.resumeAfterSpeech();
-    });
+    const exhausted = this.unclearCount > 2;
+    if (exhausted) this.unclearCount = 0;
+    this.speak(exhausted ? maxRetriesReached() : response, this.restingState(), !exhausted);
   }
 
-  private handleTimeout(): void {
-    this.pending = null;
-    this.unclearCount = 0;
-    this.setState('idle', { pendingTransaction: null });
-  }
-
-  /**
-   * Track the last spoken text for echo guard purposes.
-   * Called by the speak() wrapper.
-   */
-  setLastSpokenText(text: string): void {
-    this.lastSpokenText = text;
-    this.echoGuardUntil = Date.now() + this.ECHO_GUARD_MS;
-  }
-
-  /** Speak text via the configured onSpeak, tracking it for echo guard. */
-  private speak(text: string, onEnd: () => void): void {
-    this.setLastSpokenText(text);
-    this.config.onSpeak(text, onEnd);
-  }
-
-  /** User manually tapped "Save" on the confirmation card. */
-  manualConfirm(): void {
-    this.handleConfirmIntent();
-  }
-
-  /** User manually tapped "Cancel" on the confirmation card. */
-  manualCancel(): void {
-    this.handleCancelIntent();
-  }
-
-  /** User manually tapped "Edit amount" on the confirmation card. */
-  manualCorrectAmount(newAmount: number): void {
-    this.handleCorrectIntent(newAmount);
-  }
-
-  /**
-   * User manually submitted text via the text input fallback.
-   * Processes the text as if it were a speech transcript.
-   */
-  handleTextInput(text: string): void {
-    if (!text.trim()) return;
-    if (this.state === 'awaiting_name') {
-      this.handleNameCapture(text);
-      return;
-    }
-    this.handleTranscript(text);
-  }
-
-  /** Update debug info from external sources (mic status, recognition errors). */
-  updateDebug(partial: Partial<DebugInfo>): void {
-    this.lastDebug = { ...(this.lastDebug ?? { rawTranscript: '', state: this.state }), ...partial, state: this.state };
-    this.emit({ state: this.state, debug: this.lastDebug });
-  }
-
-  private emitDebug(
-    transcript: string,
-    alternatives: string[] | undefined,
-    note?: string,
-    parseResult?: ReturnType<typeof parseCommand>,
-  ): void {
-    this.lastDebug = {
-      rawTranscript: transcript,
-      alternatives,
-      normalizedText: transcript.toLowerCase().trim(),
-      intent: parseResult?.intent ?? note,
-      parsedAmount: parseResult?.transaction?.amount ?? null,
-      detectedPartyName: parseResult?.transaction?.partyName,
-      state: this.state,
+  private speak(response: ResponseTemplate, next: ConversationState, resume = false, id?: string): void {
+    if (this.disposed) return;
+    this.speaking = true;
+    const sequence = ++this.speechSequence;
+    const partial = {
+      responseText: response.text, responseSpeech: response.speech, pendingTransaction: this.pending,
     };
+    this.setState('speaking', partial);
+    this.config.onSpeak(response.speech, () => {
+      if (sequence !== this.speechSequence || !this.speaking || this.disposed) return;
+      this.speaking = false;
+      this.lastSpokenText = response.speech;
+      this.echoGuardUntil = Date.now() + 3000;
+      this.setState(next, { ...partial, savedTransactionId: id });
+      if (resume) this.config.onResumeListening?.();
+    });
+  }
+
+  handleTextInput(text: string): void {
+    if (text.trim() && !this.isBusy() && !this.disposed) this.process(text);
+  }
+
+  updateDebug(partial: Partial<DebugInfo>): void {
+    this.lastDebug = { rawTranscript: '', ...this.lastDebug, ...partial, state: this.state };
     this.emit({ state: this.state, debug: this.lastDebug });
   }
 
-  /** Reset to idle state. */
+  log(event: string, recognitionError?: string): void {
+    this.updateDebug({
+      events: [...(this.lastDebug?.events ?? []).slice(-29), new Date().toISOString() + ' ' + event],
+      ...(recognitionError ? { recognitionError } : {}),
+    });
+  }
+
   reset(): void {
-    this.clearTimeout();
+    if (this.isBusy()) return;
     this.pending = null;
+    this.needsAmount = false;
     this.unclearCount = 0;
-    this.isSaving = false;
     this.lastDebug = null;
     this.setState('idle', { pendingTransaction: null });
   }
+
+  dispose(): void {
+    this.disposed = true;
+    this.listeners.clear();
+  }
 }
 
-// Re-export for consumers that need ResponseTemplate
 export type { ResponseTemplate };

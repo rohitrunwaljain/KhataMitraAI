@@ -36,17 +36,14 @@ export class VoiceSpeaker {
   private supported: boolean;
   private speaking = false;
   private voicesCache: SpeechSynthesisVoice[] = [];
-  private keepAliveInterval: ReturnType<typeof setInterval> | null = null;
   private onEndFallback: ReturnType<typeof setTimeout> | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
 
   constructor() {
     this.supported = isSpeechSynthesisSupported();
     if (this.supported) {
       this.loadVoices();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.onvoiceschanged = () => this.loadVoices();
-      }
     }
   }
 
@@ -68,6 +65,7 @@ export class VoiceSpeaker {
    * Get all available voices as VoiceInfo objects.
    */
   getAvailableVoices(): VoiceInfo[] {
+    this.loadVoices();
     const voices = this.voicesCache.length > 0
       ? this.voicesCache
       : this.supported ? window.speechSynthesis.getVoices() : [];
@@ -101,7 +99,11 @@ export class VoiceSpeaker {
       if (selected) return selected;
     }
 
-    // Priority 1: Google Hindi voices (best on Chrome desktop + Android)
+    const maleHindi = voices.find((v) => v.lang.toLowerCase().startsWith('hi')
+      && detectGender(v.name) === 'male');
+    if (maleHindi) return maleHindi;
+
+    // Prefer Google Hindi voices (best on Chrome desktop + Android)
     const googleHindi = voices.find(
       (v) => v.lang === 'hi-IN' && v.name.toLowerCase().includes('google'),
     );
@@ -160,8 +162,7 @@ export class VoiceSpeaker {
       return;
     }
 
-    // Cancel any ongoing speech and clean up
-    this.cleanup();
+    this.stop();
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = options.rate ?? 0.85;
@@ -170,6 +171,7 @@ export class VoiceSpeaker {
     utterance.lang = options.lang ?? 'hi-IN';
 
     // Select the best voice
+    this.loadVoices();
     const voices = this.voicesCache.length > 0
       ? this.voicesCache
       : window.speechSynthesis.getVoices();
@@ -179,61 +181,39 @@ export class VoiceSpeaker {
       utterance.voice = selectedVoice;
     }
 
-    let ended = false;
-
-    const finishSpeaking = () => {
-      if (ended) return;
-      ended = true;
-      this.speaking = false;
-      this.cleanup();
+    this.currentUtterance = utterance;
+    const finishSpeaking = (error?: string) => {
+      if (this.currentUtterance !== utterance) return;
+      this.stop();
+      if (error) callbacks.onError?.(error);
       callbacks.onEnd?.();
     };
 
     utterance.onstart = () => {
+      if (this.currentUtterance !== utterance) return;
       this.speaking = true;
       callbacks.onStart?.();
-
-      // Chrome bug workaround: pause/resume cycle keeps the engine alive
-      this.keepAliveInterval = setInterval(() => {
-        if (this.speaking && 'speechSynthesis' in window) {
-          window.speechSynthesis.pause();
-          window.speechSynthesis.resume();
-        }
-      }, 10000);
-
-      // Fallback timeout: if onend never fires, force-end
-      const estimatedDuration = Math.max(3000, text.length * 80);
-      this.onEndFallback = setTimeout(() => {
-        if (this.speaking) {
-          finishSpeaking();
-        }
-      }, estimatedDuration + 5000);
+      clearTimeout(this.onEndFallback ?? undefined);
+      const duration = Math.max(3000, text.length * 100 / utterance.rate);
+      this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-timeout'), duration + 3000);
     };
+    utterance.onend = () => finishSpeaking();
+    utterance.onerror = (event) => finishSpeaking(event.error);
+    this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-start-timeout'), 4000);
 
-    utterance.onend = () => {
-      finishSpeaking();
-    };
-
-    utterance.onerror = (event) => {
-      finishSpeaking();
-      callbacks.onError?.(event.error);
-    };
-
-    this.currentUtterance = utterance;
-
-    // Small delay before speaking to ensure previous recognition fully stopped
-    setTimeout(() => {
-      if ('speechSynthesis' in window) {
+    this.startTimer = setTimeout(() => {
+      if (this.currentUtterance !== utterance) return;
+      try {
         window.speechSynthesis.speak(utterance);
+      } catch {
+        finishSpeaking('synthesis-start-failed');
       }
     }, 50);
   }
 
   private cleanup(): void {
-    if (this.keepAliveInterval) {
-      clearInterval(this.keepAliveInterval);
-      this.keepAliveInterval = null;
-    }
+    clearTimeout(this.startTimer ?? undefined);
+    this.startTimer = null;
     if (this.onEndFallback) {
       clearTimeout(this.onEndFallback);
       this.onEndFallback = null;
@@ -243,10 +223,10 @@ export class VoiceSpeaker {
 
   /** Immediately stop any ongoing speech. */
   stop(): void {
+    this.cleanup();
     if (this.supported) {
       window.speechSynthesis.cancel();
     }
-    this.cleanup();
     this.speaking = false;
   }
 }

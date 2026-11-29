@@ -285,7 +285,7 @@ export default function ProfilePage() {
             <div className="flex flex-col items-center text-center">
               <Logo size="md" showText={false} className="mb-3" />
               <h2 className="text-sm font-bold text-navy">KhataMitra AI</h2>
-              <p className="text-xs text-muted-foreground mt-1">India's Voice-First Khata Book</p>
+              <p className="text-xs text-muted-foreground mt-1">India&apos;s Voice-First Khata Book</p>
               <p className="text-[10px] text-muted-foreground mt-2">
                 Dukaan Aap Sambhalo, Hisaab KhataMitra Sambhale!
               </p>
