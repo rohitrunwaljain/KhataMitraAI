@@ -1,3 +1,5 @@
+import { speakHindiAmount } from '../i18n/hindiAmount';
+import { amountVerificationReason, interimAmountCandidate, parseSpokenDigits, type InterimAmountCandidate } from './amountValidation';
 import type { ParsedTransaction } from '../parser/parseCommand';
 import type { TransactionType } from '../types';
 import {
@@ -47,6 +49,8 @@ export type ConversationState =
   | 'listening'
   | 'processing'
   | 'confirming'
+  | 'awaiting_amount'
+  | 'verifying_amount'
   | 'awaiting_type'
   | 'awaiting_name'
   | 'speaking'
@@ -94,6 +98,8 @@ export interface DebugInfo {
   numberScales?: string[];
   transactionType?: TransactionType;
   amountChanges?: string[];
+  interimAmounts?: InterimAmountCandidate[];
+  recognitionConfidence?: (number | undefined)[];
   history?: readonly Omit<DebugInfo, 'history'>[];
   alternatives?: string[];
   alternativeAmounts?: (string | undefined)[];
@@ -121,6 +127,7 @@ export interface ConversationConfig {
   onResumeListening?: () => void;
   getLanguage?: () => string;
   onInterpreted?: () => void;
+  getRecentAmounts?: (type: TransactionType) => readonly number[];
   getKnownNames?: () => readonly string[];
 }
 
@@ -154,11 +161,13 @@ function extractStandaloneName(text: string): string | undefined {
 const NON_NAME_REPLY = /^(?:hello|nothing|no idea|i don't know|i do not know|samajh nahi aaya|pata nahi|naam|name|kis ke naam|namaste|समझ नहीं आया|पता नहीं|किसके नाम|नाम|नमस्ते)$/iu;
 const NAME_CANCEL = /^(?:cancel(?: karo)?|no|nahi|nahin|कैंसल(?: करो)?|नहीं|नही)[।,.!?]*$/iu;
 
+const AMOUNT_REJECTION = /^(?:nahi|nahin|no|नहीं|नही|galat hai|गलत है|itna nahi|इतना नहीं)$/u;
+
 const EXPLICIT_CONFIRMATION = /^(?:(?:haan|han|yes|हाँ|हां)(?:[ ,]+(?:save|सेव)(?: (?:kar do|karo|कर दो|करो))?)?|(?:save|सेव) (?:kar do|karo|it|कर दो|करो)|confirm(?: karo)?|कन्फर्म)$/iu;
 
 export class ConversationMachine {
   private state: ConversationState = 'idle';
-  private typeDraft: Pick<ParseResult, 'amount' | 'creditDirectionUnclear' | 'partyName' | 'paymentMethod'> | null = null;
+  private typeDraft: Pick<ParseResult, 'amount' | 'creditDirectionUnclear' | 'partyName' | 'paymentMethod'> & { voiceRaw?: string } | null = null;
   private pending: PendingTransaction | null = null;
   private listeners: Set<ConversationListener> = new Set();
   private unclearCount = 0;
@@ -170,9 +179,13 @@ export class ConversationMachine {
   private speaking = false;
   private disposed = false;
   private needsAmount = false;
+  private verificationReason?: string;
+  private digitRecovery = false;
+  private recoveryFailures = 0;
   private lastDebug: DebugInfo | null = null;
 
   private finalReceivedAt?: number;
+  private firstCurrentInterim = 0;
 
   constructor(private readonly config: ConversationConfig) {}
 
@@ -206,6 +219,8 @@ export class ConversationMachine {
   private restingState(): ConversationState {
     if (this.typeDraft) return 'awaiting_type';
     if (!this.pending) return 'idle';
+    if (this.needsAmount) return 'awaiting_amount';
+    if (this.verificationReason) return 'verifying_amount';
     return this.requiresName() && !this.needsAmount ? 'awaiting_name' : 'confirming';
   }
 
@@ -227,7 +242,7 @@ export class ConversationMachine {
       || (marathiSavePrompt && /^(?:नोंद|सेव्ह) करा$/u.test(heard));
   }
 
-  handleTranscript(transcript: string, alternatives?: string[], raw = transcript): boolean {
+  handleTranscript(transcript: string, alternatives?: string[], raw = transcript, confidence?: (number | undefined)[]): boolean {
     if (this.isBusy() || this.disposed) return false;
     if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(transcript)) {
       this.captureName(transcript, alternatives, raw);
@@ -238,8 +253,20 @@ export class ConversationMachine {
       this.log('echo-rejected');
       return false;
     }
-    this.process(transcript, alternatives, raw);
+    this.process(transcript, alternatives, raw, true, confidence);
     return true;
+  }
+
+  beginRecognitionAttempt(): void {
+    this.firstCurrentInterim = Date.now();
+  }
+
+  recordInterimAmount(text: string): void {
+    const candidate = interimAmountCandidate(text);
+    const prior = this.lastDebug?.interimAmounts ?? [];
+    if (candidate && prior.at(-1)?.text !== candidate.text) {
+      this.updateDebug({ interimAmounts: [...prior.slice(-15), candidate] }, false);
+    }
   }
 
   markFinalReceived(): void {
@@ -256,6 +283,7 @@ export class ConversationMachine {
 
   private isAmountCorrection(text: string): boolean {
     const normalized = normalize(text);
+    if (AMOUNT_REJECTION.test(normalized.replace(/[।.!?]+$/u, ''))) return true;
     const reply = stripAmountCorrection(normalized);
     return (reply !== normalized && isAmountReply(reply)) || parseCommand(text).intent === 'repeat_amount';
   }
@@ -263,19 +291,29 @@ export class ConversationMachine {
   private requestNewAmount(response: ResponseTemplate, reason: string): void {
     const pending = this.pending!;
     this.needsAmount = true;
+    this.verificationReason = undefined;
+    this.digitRecovery = false;
+    this.recoveryFailures = 0;
     this.pending = { ...pending, amount: 0 };
     this.recordAmountChange(pending.amount > 0 ? `${reason} (previous amount ₹${pending.amount})` : reason);
-    this.retry(response);
+    this.speak(response, 'awaiting_amount', true);
   }
 
   private recordAmountChange(change: string): void {
     this.updateDebug({ amountChanges: [...(this.lastDebug?.amountChanges ?? []), change] });
   }
 
-  private process(transcript: string, alternatives?: string[], raw = transcript): void {
+  private process(transcript: string, alternatives?: string[], raw = transcript, voice = false, confidence?: (number | undefined)[]): void {
     const previous = this.restingState();
-    const parsed = parseCommand(transcript);
-    const alternativesParsed = (alternatives ?? []).map(parseCommand);
+    const parse = (text: string): ParseResult => {
+      const digitAmount = this.needsAmount && this.digitRecovery ? parseSpokenDigits(text) : undefined;
+      if (digitAmount !== undefined) return { intent: 'correct', correctedAmount: digitAmount, raw: text };
+      const parsed = parseCommand(text);
+      if (this.digitRecovery && parsed.intent === 'correct') return { intent: 'unknown', raw: text };
+      return parsed;
+    };
+    const parsed = parse(transcript);
+    const alternativesParsed = (alternatives ?? []).map(parse);
     const recordAlternatives = alternativesParsed.filter(({ intent }) => intent === 'record');
     const candidate = recordAlternatives[0]?.transaction;
     const consistent = candidate && recordAlternatives.every(({ transaction }) =>
@@ -321,21 +359,35 @@ export class ConversationMachine {
       if ((alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) && primaryAmount &&
           !extractAmountDetailed(alt.raw)?.alternatives?.includes(String(primaryAmount))) ambiguousAlternative = true;
     }
+    const interimConflict = voice && !!primaryAmount && (this.lastDebug?.interimAmounts ?? []).some((candidate) => {
+      if (candidate.at < this.firstCurrentInterim || !candidate.complete || candidate.amount === primaryAmount) return false;
+      const larger = Math.max(candidate.amount, primaryAmount);
+      const smaller = Math.min(candidate.amount, primaryAmount);
+      if (larger < 3 * smaller) return false;
+      conflictingAmounts.add(candidate.amount);
+      return true;
+    });
     const amountConflict = conflictingAmounts.size > 1 || ambiguousAlternative;
     const choices = [...conflictingAmounts].sort((a, b) => a - b);
     const clarification = amountConflict && choices.length === 2 && !this.marathi
       ? {
         text: `Mitra, ₹${choices[0].toLocaleString('en-IN')} ya ₹${choices[1].toLocaleString('en-IN')}? Poora amount boliye.`,
-        speech: `मित्र, ${choices[0]} रुपये या ${choices[1]} रुपये? पूरी रकम फिर से बोलिए।`,
+        speech: `मित्र, ${speakHindiAmount(choices[0])} रुपये या ${speakHindiAmount(choices[1])} रुपये? पूरी रकम फिर से बोलिए।`,
       } : repeatAmount();
     const needsRepeat = !!(primary.transaction?.amountAmbiguous || primary.correctionAmbiguous || amountConflict);
-    const reply = normalize(transcript).replace(/[।.!]+$/u, '');
+    const reply = normalize(transcript).replace(/[।.!?]+$/u, '');
+    const rejection = AMOUNT_REJECTION.test(reply);
+    const verify = voice && primaryAmount && !needsRepeat && (primary.transaction?.type ?? this.pending?.type)
+      ? amountVerificationReason(primaryAmount, raw,
+        this.config.getRecentAmounts?.((primary.transaction?.type ?? this.pending!.type)) ?? [],
+        confidence?.[0])
+      : undefined;
     const explicitConfirm = EXPLICIT_CONFIRMATION.test(reply)
       || (this.marathi && /^(?:हो(?:[ ,]+(?:सेव्ह करा|नोंद करा))?|सेव्ह करा|नोंद करा)$/u.test(reply));
     this.interpreted();
     this.updateDebug({
       rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(raw),
-      ...describeAmountTokens(raw), transactionType: primary.transaction?.type ?? this.pending?.type,
+      ...describeAmountTokens(raw), recognitionConfidence: confidence, transactionType: primary.transaction?.type ?? this.pending?.type,
       alternativeAmounts: alternativesParsed.map((alt) => {
         if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) return 'amount unclear';
         const amount = alt.transaction?.amount ?? alt.correctedAmount ?? alt.amount;
@@ -345,28 +397,46 @@ export class ConversationMachine {
       detectedPartyName: primary.transaction?.partyName,
     });
     if (needsRepeat) this.updateDebug({
-      amountChanges: [amountConflict ? 'Clarification requested after conflicting recognition alternatives' : 'Clarification requested for incomplete or ambiguous amount'],
+      amountChanges: [interimConflict ? 'Interim and final amounts disagree' : amountConflict ? 'Clarification requested after conflicting recognition alternatives' : 'Clarification requested for incomplete or ambiguous amount'],
       outcome: amountConflict ? 'Alternatives disagree on amount; repeat requested' : 'Incomplete or ambiguous amount; repeat requested',
     });
+    if (this.pending && rejection && previous !== 'awaiting_amount') {
+      this.requestNewAmount(repeatAmount(), 'Merchant rejected the amount');
+      return;
+    }
+    if (this.pending && rejection && previous === 'awaiting_amount') {
+      this.amountCaptureFailed();
+      return;
+    }
     if (primary.intent === 'cancel') {
       this.updateDebug({ outcome: 'Cancellation recognized' });
       this.manualCancel();
       return;
     }
     if (this.typeDraft) {
-      this.resolveType(primary, alternativesParsed, needsRepeat ? clarification : undefined);
+      this.resolveType(primary, alternativesParsed, needsRepeat ? clarification : undefined, voice ? raw : undefined);
       return;
     }
     if (!this.pending && (primary.intent === 'clarify_type' ||
         (primary.intent === 'correct' && primaryAmount && isAmountReply(primary.raw)))) {
       this.typeDraft = {
         amount: needsRepeat ? undefined : primaryAmount,
+        voiceRaw: voice ? raw : undefined,
         creditDirectionUnclear: primary.creditDirectionUnclear,
         partyName: primary.partyName,
         paymentMethod: primary.paymentMethod,
       };
       this.updateDebug({ outcome: 'Transaction type needs clarification' });
       this.promptType();
+      return;
+    }
+    if (previous === 'verifying_amount' && explicitConfirm) {
+      if (needsRepeat) this.requestNewAmount(clarification, 'Verification alternatives disagreed on the amount');
+      else {
+        this.verificationReason = undefined;
+        this.recordAmountChange('Merchant verified amount; save confirmation still required');
+        this.promptPending();
+      }
       return;
     }
     if (explicitConfirm && previous === 'confirming' && !this.needsAmount) {
@@ -384,25 +454,26 @@ export class ConversationMachine {
         const transaction = primary.transaction!;
         if (this.isAwaitingAmount()) {
           if (!needsRepeat && transaction.type === this.pending!.type && transaction.amount > 0) {
-            this.applyAmount(transaction.amount);
+            this.applyAmount(transaction.amount, voice ? 'voice' : 'typed', verify);
           } else {
-            this.retry(repeatAmount());
+            this.amountCaptureFailed();
           }
           break;
         }
-        this.handleRecordIntent(needsRepeat ? { ...transaction, amount: 0, amountAmbiguous: true } : transaction, needsRepeat ? clarification : undefined);
+        this.handleRecordIntent(needsRepeat ? { ...transaction, amount: 0, amountAmbiguous: true } : transaction, needsRepeat ? clarification : undefined, verify);
         break;
       }
       case 'correct':
         if (this.pending) {
           if (needsRepeat) {
-            this.requestNewAmount(clarification, 'Pending amount cleared until clarified');
-          } else if (this.needsAmount && !isAmountReply(primary.raw) &&
+            if (this.needsAmount) this.amountCaptureFailed(clarification);
+            else this.requestNewAmount(clarification, 'Pending amount cleared until clarified');
+          } else if (this.needsAmount && !this.digitRecovery && !isAmountReply(primary.raw) &&
             !isAmountReply(stripAmountCorrection(normalize(primary.raw)))) {
             this.updateDebug({ outcome: 'Expected a complete standalone amount' });
-            this.retry(repeatAmount());
+            this.amountCaptureFailed();
           } else {
-            this.applyAmount(primary.correctedAmount!);
+            this.applyAmount(primary.correctedAmount!, voice ? (this.digitRecovery ? 'voice digits' : 'voice') : 'typed', verify);
           }
           break;
         }
@@ -414,7 +485,7 @@ export class ConversationMachine {
         break;
       default:
         this.updateDebug({ outcome: this.pending ? 'Reply did not match the pending entry' : 'No transaction detected' });
-        this.retry(this.needsAmount ? repeatAmount() : unclear());
+        if (!this.amountCaptureFailed()) this.retry(unclear());
     }
   }
 
@@ -427,7 +498,7 @@ export class ConversationMachine {
     else this.speak(response, 'awaiting_type', true);
   }
 
-  private resolveType(primary: ParseResult, alternatives: ParseResult[], clarification?: ResponseTemplate): void {
+  private resolveType(primary: ParseResult, alternatives: ParseResult[], clarification?: ResponseTemplate, voiceRaw?: string): void {
     const draft = this.typeDraft!;
     const transaction = primary.transaction;
     const reply = normalize(primary.raw).replace(/[।.!?]+$/u, '');
@@ -446,13 +517,17 @@ export class ConversationMachine {
       || alternatives.some((alt) => alt.transaction?.amountAmbiguous ||
         (!!alt.transaction?.amount && alt.transaction.amount !== (draft.amount ?? transaction?.amount)));
     const amount = amountAmbiguous ? 0 : draft.amount ?? transaction?.amount ?? 0;
+    const amountSource = draft.amount ? draft.voiceRaw : voiceRaw;
+    const verify = amount > 0 && amountSource
+      ? amountVerificationReason(amount, amountSource, this.config.getRecentAmounts?.(type) ?? [])
+      : undefined;
     this.typeDraft = null;
     this.handleRecordIntent({
       type, amount, amountAmbiguous,
       description: buildDescription(type, amount, reply),
       partyName: transaction?.partyName ?? draft.partyName,
       paymentMethod: transaction?.paymentMethod ?? draft.paymentMethod,
-    }, clarification);
+    }, clarification, verify);
   }
 
   private captureName(transcript: string, alternatives: readonly string[] = [], raw = transcript): void {
@@ -516,9 +591,23 @@ export class ConversationMachine {
     }, this.restingState());
   }
 
-  amountCaptureFailed(): boolean {
-    if (this.isBusy() || this.disposed || !this.isAwaitingAmount()) return false;
-    this.retry(repeatAmount());
+  amountCaptureFailed(clarification?: ResponseTemplate): boolean {
+    if (this.speaking || this.state === 'saving' || this.disposed || !this.isAwaitingAmount()) return false;
+    this.recoveryFailures++;
+    const attempts = this.recoveryFailures;
+    if (attempts === 2) this.digitRecovery = true;
+    const speech = attempts === 1
+      ? 'मित्र, रकम दूसरे तरीके से बोलिए, जैसे पच्चीस सौ या दो हज़ार पाँच सौ।'
+      : attempts === 2 ? 'मित्र, रकम के अंक एक एक करके बोलिए।'
+      : 'मित्र, रकम टाइप करें या माइक दबाकर फिर बोलें।';
+    const text = attempts === 1 ? 'Say the amount another way, such as 25 hundred.'
+      : attempts === 2 ? 'Say each digit separately.' : 'Type the amount or tap the mic to try again.';
+    this.recordAmountChange(`Recovery attempt ${attempts}: ${text}`);
+    if (clarification && attempts === 1 && !this.marathi) this.speak(clarification, 'awaiting_amount', true);
+    else if (this.marathi && attempts < 2) this.retry(repeatAmount());
+    else this.speak({ text, speech: this.marathi
+      ? attempts === 2 ? 'मित्र, रकमेचे अंक एक एक करून सांगा.' : 'मित्र, रक्कम टाइप करा.'
+      : speech }, 'awaiting_amount', attempts < 3);
     return true;
   }
 
@@ -542,10 +631,13 @@ export class ConversationMachine {
     this.nameOptions = [];
   }
 
-  private handleRecordIntent(tx: ParsedTransaction, clarification?: ResponseTemplate): void {
+  private handleRecordIntent(tx: ParsedTransaction, clarification?: ResponseTemplate, verify?: string): void {
     this.clearNameCapture();
     this.unclearCount = 0;
     this.needsAmount = tx.amount === 0 || !!tx.amountAmbiguous;
+    this.verificationReason = this.needsAmount ? undefined : verify;
+    this.recoveryFailures = 0;
+    this.digitRecovery = false;
     this.pending = {
       type: tx.type, amount: this.needsAmount ? 0 : tx.amount,
       description: tx.description, partyName: tx.partyName, paymentMethod: tx.paymentMethod,
@@ -556,6 +648,14 @@ export class ConversationMachine {
 
   private promptPending(clarification?: ResponseTemplate): void {
     const tx = this.pending!;
+    if (this.verificationReason && !this.needsAmount) {
+      this.recordAmountChange('Additional verification: ' + this.verificationReason);
+      const text = `Mitra, ₹${tx.amount.toLocaleString('en-IN')}. Is this amount correct?`;
+      const speech = this.marathi ? `मित्र, रक्कम ${tx.amount} रुपये आहे. बरोबर आहे का?`
+        : `मित्र, रकम ${speakHindiAmount(tx.amount)} रुपये है। क्या यह सही है?`;
+      this.speak({ text, speech }, 'verifying_amount', true);
+      return;
+    }
     const response = clarification ?? (this.needsAmount ? repeatAmount()
       : this.requiresName() ? missingPartyName(tx.type)
       : confirmTransaction(tx.type, tx.amount, tx.partyName));
@@ -571,8 +671,9 @@ export class ConversationMachine {
 
   manualConfirm(): void {
     const tx = this.pending;
-    if (this.isBusy() || this.disposed || !tx || this.needsAmount || this.requiresName()) return;
+    if (this.isBusy() || this.disposed || !tx || this.needsAmount || this.verificationReason || this.requiresName()) return;
     this.setState('saving', { pendingTransaction: tx, error: '' });
+    this.recordAmountChange(`Explicitly confirmed ₹${tx.amount}`);
     this.log('save-started');
     void this.save(tx);
   }
@@ -599,17 +700,23 @@ export class ConversationMachine {
     this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;
+    this.digitRecovery = false;
+    this.recoveryFailures = 0;
+    this.verificationReason = undefined;
     this.unclearCount = 0;
     this.clearNameCapture();
     this.log('draft-cancelled');
     this.speak(this.marathi ? marathiResponse('नोंद रद्द केली, मित्र.') : cancelled(), 'idle');
   }
 
-  private applyAmount(amount: number): void {
+  private applyAmount(amount: number, source = 'manual', verify?: string): void {
     if (!this.pending || !Number.isFinite(amount) || amount <= 0) return;
     const previous = this.pending.amount;
+    this.digitRecovery = false;
+    this.recoveryFailures = 0;
+    this.verificationReason = verify;
     this.pending = { ...this.pending, amount };
-    this.recordAmountChange(previous > 0 ? `Amount corrected from ₹${previous} to ₹${amount}` : `Amount supplied: ₹${amount}`);
+    this.recordAmountChange(previous > 0 ? `Amount corrected from ₹${previous} to ₹${amount} (${source})` : `Amount supplied: ₹${amount} (${source})`);
     this.updateDebug({ outcome: 'Amount updated; confirmation required', transactionType: this.pending.type });
     this.needsAmount = false;
     this.unclearCount = 0;
@@ -730,6 +837,9 @@ export class ConversationMachine {
     this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;
+    this.digitRecovery = false;
+    this.recoveryFailures = 0;
+    this.verificationReason = undefined;
     this.unclearCount = 0;
     this.lastDebug = null;
     this.clearNameCapture();

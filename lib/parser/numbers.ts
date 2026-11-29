@@ -222,9 +222,9 @@ const FRACTIONAL_RULES: FractionalRule[] = [
 const DEVANAGARI_NUMBER_WORDS: Record<string, number> = {
   'शून्य': 0, 'एक': 1, 'दो': 2, 'दोन': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाच': 5, 'पाँच': 5,
   'छह': 6, 'सहा': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'नऊ': 9, 'दस': 10,
-  'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15,
+  'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15, 'पन्द्रह': 15,
   'सोलह': 16, 'सत्रह': 17, 'अठारह': 18, 'उन्नीस': 19, 'बीस': 20,
-  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'इकतीस': 31, 'इकत्तीस': 31, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
+  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'इकतीस': 31, 'इकत्तीस': 31, 'पैंतीस': 35, 'पैतीस': 35, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
 };
 
 const DEVANAGARI_MULTIPLIERS: Record<string, number> = {
@@ -470,7 +470,10 @@ export function describeAmountTokens(text: string) {
 }
 
 export function stripAmountCorrection(text: string): string {
-  return text.replace(/^(?:nahi|nahin|नहीं|नही|no)[\s,]+/u, '')
+  const replacement = text.match(/^(.+?) +(?:nahi|nahin|नहीं|नही)[ ,]+(.+)$/u);
+  if (replacement && isAmountReply(replacement[1]) && isAmountReply(replacement[2])) return replacement[2];
+  return text.replace(/^(?:maine|मैंने) +/u, '').replace(/ +(?:bola tha|बोला था)[।.!?]*$/u, '')
+    .replace(/^(?:nahi|nahin|नहीं|नही|no)[\s,]+/u, '')
     .replace(/^(?:amount|अमाउंट|रकम|रक़म)[\s,:]+/u, '')
     .replace(/(?: +(?:hai|है))[।.!?]*$/u, '');
 }

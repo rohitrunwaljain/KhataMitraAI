@@ -24,6 +24,8 @@ const STATE_LABELS: Record<string, string> = {
   listening: 'Boliye, Mitra!',
   processing: 'Understanding your hisaab...',
   confirming: 'Tap mic to reply',
+  awaiting_amount: 'Say or enter the amount',
+  verifying_amount: 'Verify the amount by voice',
   awaiting_type: 'Clarify transaction type',
   awaiting_name: 'Naam boliye',
   speaking: 'Mitra is speaking...',
@@ -104,6 +106,10 @@ function AmountDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | null 
   return (
     <>
       <DebugRow label="Number words" value={debug?.numberWords?.join(' · ')} />
+      <DebugRow label="Confidence" value={debug?.recognitionConfidence?.map((score) => score === undefined ? '—' : score.toFixed(2)).join(' · ')} />
+      {debug?.interimAmounts?.map((candidate, index) => (
+        <DebugRow key={index} label="Interim amount" value={`${new Date(candidate.at).toISOString()} · ${candidate.text} · ₹${candidate.amount}${candidate.complete ? '' : ' (partial)'}`} />
+      ))}
       <DebugRow label="Number scales" value={debug?.numberScales?.join(' · ')} />
       <DebugRow label="Transaction type" value={debug?.transactionType} />
       {debug?.amountChanges?.map((change, index) => <DebugRow key={index} label="Amount decision" value={change} />)}
@@ -308,6 +314,7 @@ function PendingCard({
   onEditAmount,
   onEditName,
   disabled,
+  verificationRequired,
 }: {
   pending: PendingTransaction;
   onConfirm: () => void;
@@ -315,6 +322,7 @@ function PendingCard({
   onEditAmount: (amount: number) => void;
   onEditName: (name: string) => boolean;
   disabled?: boolean;
+  verificationRequired?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -443,7 +451,7 @@ function PendingCard({
           onClick={onConfirm}
           className="flex-1 bg-teal hover:bg-teal/90 text-white"
           size="sm"
-          disabled={disabled || needsName || editing || editingName}
+          disabled={disabled || verificationRequired || pending.amount <= 0 || needsName || editing || editingName}
         >
           <Check className="h-4 w-4 mr-1.5" />
           Save
@@ -598,6 +606,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
             onEditAmount={actions.manualCorrectAmount}
             onEditName={actions.manualCorrectName}
             disabled={isSpeaking || isSaving || isProcessing}
+            verificationRequired={state.state === 'verifying_amount'}
           />
         </div>
       )}

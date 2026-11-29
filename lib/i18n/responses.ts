@@ -1,3 +1,4 @@
+import { speakHindiAmount } from './hindiAmount';
 import type { TransactionType } from '../types';
 
 /**
@@ -53,19 +54,19 @@ export function confirmTransaction(type: TransactionType, amount: number, partyN
   if (type === 'udhaar_given' && partyName) {
     return {
       text: `${partyName} par ${amount} rupaye ka udhaar. Save kar doon?`,
-      speech: `${partyName} पर ${amount} रुपये का उधार। सेव कर दूँ?`,
+      speech: `${partyName} पर ${speakHindiAmount(amount)} रुपये का उधार। सेव कर दूँ?`,
     };
   }
   if (type === 'udhaar_repaid' && partyName) {
     return {
       text: `${partyName} ne ${amount} rupaye udhaar wapas kiya. Save kar doon?`,
-      speech: `${partyName} ने ${amount} रुपये उधार वापस किया। सेव कर दूँ?`,
+      speech: `${partyName} ने ${speakHindiAmount(amount)} रुपये उधार वापस किया। सेव कर दूँ?`,
     };
   }
 
   return {
     text: `${amount} rupaye ki ${typeDisplay[type]}${partyStr}. Save kar doon?`,
-    speech: `${amount} रुपये की${partySpeech} ${typeHindi[type]}. सेव कर दूँ?`,
+    speech: `${speakHindiAmount(amount)} रुपये की${partySpeech} ${typeHindi[type]}. सेव कर दूँ?`,
   };
 }
 
@@ -92,7 +93,7 @@ export function correctedAmount(type: TransactionType, amount: number, partyName
   const partySpeech = partyName ? ` ${partyName} का` : '';
   return {
     text: `Amount ${amount} kar diya. ${amount} rupaye ki ${typeDisplay[type]}${partyStr}. Save kar doon?`,
-    speech: `अमाउंट ${amount} कर दिया। ${amount} रुपये की${partySpeech} ${typeHindi[type]}. सेव कर दूँ?`,
+    speech: `अमाउंट ${speakHindiAmount(amount)} कर दिया। ${speakHindiAmount(amount)} रुपये की${partySpeech} ${typeHindi[type]}. सेव कर दूँ?`,
   };
 }
 
@@ -119,7 +120,7 @@ export function success(type: TransactionType, amount: number, partyName?: strin
   const partySpeech = partyName ? ` ${partyName} की` : '';
   return {
     text: `Ho gaya, Mitra! ${amount} rupaye ki ${typeDisplay[type]}${partyStr} save ho gayi.`,
-    speech: `हो गया, मित्र। ${amount} रुपये की${partySpeech} ${typeHindi[type]} सेव हो गई।`,
+    speech: `हो गया, मित्र। ${speakHindiAmount(amount)} रुपये की${partySpeech} ${typeHindi[type]} सेव हो गई।`,
   };
 }
 
@@ -258,14 +259,14 @@ export function todaySummary(data: SummaryData): ResponseTemplate {
 export function todaySales(amount: number): ResponseTemplate {
   return {
     text: `Aaj ki bikri ${amount} rupaye ki hai.`,
-    speech: `आज की बिक्री ${amount} रुपये की है।`,
+    speech: `आज की बिक्री ${speakHindiAmount(amount)} रुपये की है।`,
   };
 }
 
 export function todayExpenses(amount: number): ResponseTemplate {
   return {
     text: `Aaj ka kharcha ${amount} rupaye ka hai.`,
-    speech: `आज का खर्च ${amount} रुपये का है।`,
+    speech: `आज का खर्च ${speakHindiAmount(amount)} रुपये का है।`,
   };
 }
 
@@ -286,6 +287,6 @@ export function noOutstanding(name: string): ResponseTemplate {
 export function totalUdhaar(amount: number): ResponseTemplate {
   return {
     text: `Total Udhaar ${amount} rupaye baaki hai.`,
-    speech: `कुल उधार ${amount} रुपये बाकी है।`,
+    speech: `कुल उधार ${speakHindiAmount(amount)} रुपये बाकी है।`,
   };
 }

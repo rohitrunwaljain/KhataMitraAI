@@ -195,7 +195,7 @@ export function parseCommand(text: string): ParseResult {
     return { intent: 'unknown', raw };
   }
 
-  if (/^(?:(?:amount|amont|अमाउंट|रकम) +(?:galat|गलत)(?: +(?:hai|है))?|(?:phir se|फिर से) +(?:amount|अमाउंट|रकम) +(?:likho|लिखो))[।.!?]*$/u.test(normalized)) {
+  if (/^(?:(?:amount|amont|अमाउंट|रकम) +(?:galat|गलत)(?: +(?:hai|है))?|(?:phir se|फिर से) +(?:amount|अमाउंट|रकम) +(?:likho|लिखो)|(?:amount|अमाउंट|रकम) +(?:change karo|चेंज करो|बदलो))[।.!?]*$/u.test(normalized)) {
     return { intent: 'repeat_amount', raw };
   }
   const correction = stripAmountCorrection(normalized);

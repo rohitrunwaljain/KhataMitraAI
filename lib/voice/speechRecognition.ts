@@ -117,7 +117,7 @@ export interface RecognitionCallbacks {
   onActivity?: (event: string) => void;
   onInterim?: (text: string) => void;
   onDiagnosticResult?: (alternatives: RecognitionAlternative[]) => void;
-  onFinal?: (text: string, alternatives?: string[], raw?: string) => void;
+  onFinal?: (text: string, alternatives?: string[], raw?: string, confidence?: (number | undefined)[]) => void;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error: string) => void;
@@ -202,7 +202,8 @@ export class VoiceRecognizer {
           })));
         }
         if (callbacks.onFinal) {
-          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()), result[0].transcript);
+          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()), result[0].transcript,
+            Array.from(result, ({ confidence }) => Number.isFinite(confidence) ? confidence : undefined));
         }
       };
       recognition.onnomatch = () => {

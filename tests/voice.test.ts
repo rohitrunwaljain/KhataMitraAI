@@ -319,6 +319,8 @@ test('voice amount recovery prompts, accepts a long standalone amount and keeps 
   finish();
   assert.deepEqual(machine.getPending(), { ...pending, amount: 125500 });
   assert.equal(saved.length, 0);
+  machine.handleTranscript('haan');
+  finish();
   machine.manualConfirm();
   await Promise.resolve();
   assert.deepEqual(saved.map(({ amount }) => amount), [125500]);
@@ -430,7 +432,7 @@ test('scale conflict is spoken and the original transcript is kept through clari
   const alternatives = [primary, 'Ramesh ko do hazaar paanch sau udhaar diye'];
   machine.beginListeningTurn(1, 'hi-IN');
   machine.handleTranscript(primary, alternatives, ' Ramesh ko do lakh paanch sau udhaar diye ');
-  assert.match(spoken(), /2500 रुपये या 200500 रुपये/);
+  assert.match(spoken(), /दो हज़ार पाँच सौ रुपये या दो लाख पाँच सौ रुपये/);
   finish();
   machine.beginListeningTurn(2, 'hi-IN');
   machine.handleTranscript('haan');
@@ -462,6 +464,7 @@ test('natural correction commands keep the existing customer and prevent saving 
   const { machine, finish, saved } = conversation();
   machine.handleTranscript('Ramesh ko 31500 udhaar diya');
   finish();
+  assert.equal(machine.getState(), 'verifying_amount');
   machine.handleTranscript('Amount galat hai.');
   finish();
   assert.equal(machine.getPending()?.amount, 0);
@@ -479,4 +482,82 @@ test('natural correction commands keep the existing customer and prevent saving 
   assert.equal(machine.getPending()?.partyName, 'Ramesh');
   assert.equal(machine.getPending()?.type, 'udhaar_given');
   assert.equal(saved.length, 0);
+});
+
+test('complete interim amount conflicting with a single final blocks the purchase until corrected', async () => {
+  const { machine, finish, spoken, saved } = conversation();
+  machine.beginListeningTurn(1, 'hi-IN');
+  machine.recordInterimAmount('दो हज़ार पाँच सौ');
+  machine.handleTranscript('200500 की खरीद', ['200500 की खरीद'], '200500 की खरीद', [0.82]);
+  assert.match(spoken(), /दो हज़ार पाँच सौ रुपये या दो लाख पाँच सौ रुपये/);
+  finish();
+  assert.equal(machine.getState(), 'awaiting_amount');
+  assert.equal(machine.getPending()?.amount, 0);
+  assert.equal(machine.getLastDebug()?.recognitionConfidence?.[0], 0.82);
+  assert.match(machine.getLastDebug()?.amountChanges?.[0] ?? '', /Interim and final/);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+  machine.beginListeningTurn(2, 'hi-IN');
+  machine.handleTranscript('Do lakh nahi, do hazaar paanch sau.');
+  finish();
+  assert.equal(machine.getPending()?.type, 'purchase');
+  assert.equal(machine.getPending()?.amount, 2500);
+  machine.handleTranscript('haan');
+  machine.handleTranscript('haan');
+  await Promise.resolve();
+  assert.deepEqual(saved.map(({ amount }) => amount), [2500]);
+});
+
+test('genuine lakh transaction requires a distinct read-back acknowledgement and save confirmation', async () => {
+  const { machine, finish, spoken, saved } = conversation();
+  machine.recordInterimAmount('दो लाख'); // An unfinished prefix is not a conflict.
+  machine.handleTranscript('200500 की खरीद');
+  assert.match(spoken(), /दो लाख पाँच सौ रुपये/);
+  finish();
+  assert.equal(machine.getState(), 'verifying_amount');
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('haan');
+  finish();
+  assert.equal(machine.getState(), 'confirming');
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('haan');
+  await Promise.resolve();
+  assert.equal(saved[0]?.amount, 200500);
+});
+
+test('guided digit recovery preserves customer, payment method and transaction category', async () => {
+  const { machine, finish, spoken, saved } = conversation();
+  machine.handleTranscript('Ramesh ko 31500 upi udhaar diya');
+  finish();
+  machine.handleTranscript('Nahi.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 0);
+  assert.equal(machine.amountCaptureFailed(), true);
+  assert.match(spoken(), /दूसरे तरीके/);
+  finish();
+  assert.equal(machine.amountCaptureFailed(), true);
+  assert.match(spoken(), /अंक एक एक/);
+  finish();
+  machine.handleTranscript('Do, paanch, zero, shunya.');
+  finish();
+  assert.equal(machine.getPending()?.amount, 2500);
+  assert.equal(machine.getPending()?.type, 'udhaar_given');
+  assert.equal(machine.getPending()?.partyName, 'Ramesh');
+  assert.equal(machine.getPending()?.paymentMethod, 'upi');
+  assert.match(machine.getLastDebug()?.amountChanges?.at(-1) ?? '', /voice digits/);
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('haan');
+  await Promise.resolve();
+  assert.equal(saved.length, 1);
+});
+
+test('natural amount corrections and spellings remain compatible with ordinary parsing', () => {
+  assert.equal(parseCommand('Maine dhai hazaar bola tha.').correctedAmount, 2500);
+  assert.equal(parseCommand('Amount change karo.').intent, 'repeat_amount');
+  assert.equal(extractAmount('पैंतीस सौ'), 3500);
+  assert.equal(extractAmount('पन्द्रह सौ'), 1500);
+  assert.equal(extractAmount('सवा चार लाख'), 425000);
+  assert.equal(extractAmount('दो करोड़ पाँच लाख'), 20500000);
+  assert.equal(extractAmount('Do, paanch, zero, shunya'), null);
 });

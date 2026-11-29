@@ -75,13 +75,14 @@ export function useVoice(
   onSave: ConversationConfig['onSave'],
   onQuery: ConversationConfig['onQuery'],
   knownNames?: readonly string[],
+  getRecentAmounts?: ConversationConfig['getRecentAmounts'],
 ): { state: VoiceState; actions: VoiceActions; liveTranscript: LiveTranscript } {
   const [state, setState] = useState(initialState);
   const [liveTranscript] = useState(createLiveTranscript);
-  const latest = useRef({ settings, onSave, onQuery, knownNames });
+  const latest = useRef({ settings, onSave, onQuery, knownNames, getRecentAmounts });
   useEffect(() => {
-    latest.current = { settings, onSave, onQuery, knownNames };
-  }, [settings, onSave, onQuery, knownNames]);
+    latest.current = { settings, onSave, onQuery, knownNames, getRecentAmounts };
+  }, [settings, onSave, onQuery, knownNames, getRecentAmounts]);
 
   const actionsRef = useRef<VoiceActions>({
     toggleMic() {}, manualConfirm() {}, manualCancel() {},
@@ -194,7 +195,7 @@ export function useVoice(
         schedule('final-result-timeout', FINAL_RESULT_WINDOW);
       };
 
-      const handleFinal = (text: string, alternatives?: string[], raw = text) => {
+      const handleFinal = (text: string, alternatives?: string[], raw = text, confidence?: (number | undefined)[]) => {
         if (!current() || (!ready && !desktopChrome)) return;
         if (!desktopChrome) {
           timing('Speech end → final result', speechEndAt, false);
@@ -210,10 +211,11 @@ export function useVoice(
           });
         }
         interpretedAt = undefined;
-        if (!machine.handleTranscript(text, alternatives, raw) && handsFree) listen(true);
+        if (!machine.handleTranscript(text, alternatives, raw, confidence) && handsFree) listen(true);
       };
 
       const beginAttempt = () => {
+        machine.beginRecognitionAttempt();
         const startedAt = Date.now();
         endAttempt = (reason) => {
           const duration = Date.now() - startedAt;
@@ -229,6 +231,7 @@ export function useVoice(
           timing('Speech start → first interim', speechStartAt, false);
           sawInterim = true;
         }
+        machine.recordInterimAmount(text);
         machine.updateDebug({ interimTranscript: text }, false);
         const receivedAt = resultAt;
         liveTranscript.publish(text, () => {
@@ -377,6 +380,7 @@ export function useVoice(
     const machine = new ConversationMachine({
       getLanguage: () => latest.current.settings.language,
       onInterpreted: () => { interpretedAt = performance.now(); },
+      getRecentAmounts: (type) => latest.current.getRecentAmounts?.(type) ?? [],
       getKnownNames: () => latest.current.knownNames ?? [],
       onSave: (tx) => latest.current.onSave(tx),
       onQuery: (query) => latest.current.onQuery(query),
