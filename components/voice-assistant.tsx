@@ -106,7 +106,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
               <div className="text-xs text-muted-foreground w-28 shrink-0">Alternatives:</div>
               {debug.alternatives.map((alt, i) => (
                 <div key={i} className="text-xs font-mono pl-28 break-all">
-                  [{i}] {alt}
+                  [{i}] {alt}{debug.alternativeAmounts?.[i] && ` · ${debug.alternativeAmounts[i]}`}
                 </div>
               ))}
             </div>
@@ -123,21 +123,23 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
           {debug?.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
           {debug?.history && debug.history.length > 0 && (
             <div className="mt-3 space-y-2">
-              <h3 className="text-xs font-semibold">Previous listening turns</h3>
+              <h3 className="text-xs font-semibold">Previous listening turns ({debug.history.length}/8)</h3>
               {debug.history.map((turn) => (
                 <details key={turn.recognitionTurn} className="rounded border p-2 text-xs">
                   <summary className="cursor-pointer break-words">
-                    Turn {turn.recognitionTurn} · {turn.startedState} → {turn.state} · {turn.outcome ?? 'No final transcript'}
+                    Turn {turn.recognitionTurn} · {turn.startedState} → {turn.state} · {turn.parsedAmount != null && `₹${turn.parsedAmount} · `}{turn.outcome ?? 'No final transcript'}
                   </summary>
                   <DebugRow label="Language" value={turn.recognitionLanguage} />
                   <DebugRow label="Interim" value={turn.interimTranscript} />
                   <DebugRow label="Raw transcript" value={turn.rawTranscript} />
+                  <DebugRow label="Normalized" value={turn.normalizedText} />
+                  <DebugRow label="Outcome" value={turn.outcome} />
                   <DebugRow label="Intent" value={turn.intent} />
                   <DebugRow label="Amount" value={turn.parsedAmount != null ? `₹${turn.parsedAmount}` : null} />
                   <DebugRow label="Party name" value={turn.detectedPartyName} />
                   <DebugRow label="Recog. error" value={turn.recognitionError} />
                   {turn.alternatives?.map((text, index) => (
-                    <DebugRow key={index} label={`Alternative ${index + 1}`} value={text} />
+                    <DebugRow key={index} label={`Alternative ${index + 1}`} value={turn.alternativeAmounts?.[index] ? `${text} · ${turn.alternativeAmounts[index]}` : text} />
                   ))}
                   {turn.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
                 </details>

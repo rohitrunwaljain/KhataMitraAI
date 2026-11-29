@@ -252,3 +252,57 @@ test('name capture archives rejected and accepted turns with transitions', () =>
   assert.equal(rejected.state, 'awaiting_name');
   assert.match(rejected.outcome ?? '', /invalid name format/);
 });
+
+test('compound Hindi amounts parse in NFC, Devanagari digits, and Roman Hindi', () => {
+  const examples: Array<[string, number]> = [
+    ['साढ़े पाँच हजार', 5500], ['साढ़े पांच हज़ार', 5500],
+    ['साढ़े ५ हज़ार', 5500], ['साढ़े 5 हजार', 5500], ['साढ़े-पाँच हजार', 5500],
+    ['saadhe 5 hazaar', 5500], ['sadhe paanch thousand', 5500], ['5.5 hazaar', 5500],
+    ['ढाई हजार', 2500], ['डेढ़ हजार', 1500], ['पच्चीस सौ', 2500], ['पचपन सौ', 5500],
+    ['सवा तीन हजार', 3250], ['पौने दस हजार', 9750], ['पांच हजार पांच सौ', 5500],
+    ['₹1,25,000', 125000], ['₹1,250,000', 1250000],
+  ];
+  for (const [words, value] of examples) {
+    const transcript = `${words} रुपये की बिक्री`;
+    assert.equal(parseCommand(transcript.normalize('NFC')).transaction?.amount, value, transcript);
+    assert.equal(parseCommand(transcript.normalize('NFD')).transaction?.amount, value, transcript);
+  }
+});
+
+test('an incomplete compound cannot become a partial sale or cancellation', () => {
+  for (const phrase of ['साढ़े 5', 'साढ़े पता नहीं 5 हज़ार', 'paanch unknown hazaar', '5 500']) {
+    const result = parseCommand(`${phrase} rupaye ki bikri`);
+    assert.equal(result.transaction?.amount, 0, phrase);
+    assert.equal(result.transaction?.amountAmbiguous, true, phrase);
+    assert.equal(extractAmount(phrase), null, phrase);
+  }
+  assert.equal(parseCommand('Nahi saadhe 5').correctionAmbiguous, true);
+});
+
+test('disagreeing alternatives and incomplete corrections require a new amount before saving', async () => {
+  const { machine, finish, saved } = conversation();
+  machine.beginListeningTurn(1, 'hi-IN');
+  const primary = '5 रुपये की बिक्री';
+  machine.handleTranscript(primary, [primary, 'साढ़े 5 हजार रुपये की बिक्री']);
+  finish();
+  assert.equal(machine.getPending()?.amount, 0);
+  assert.match(machine.getLastDebug()?.outcome ?? '', /Alternatives disagree/);
+  assert.deepEqual(machine.getLastDebug()?.alternativeAmounts, ['₹5', '₹5500']);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+
+  machine.handleTranscript('साढ़े पाँच हजार');
+  finish();
+  assert.equal(machine.getPending()?.amount, 5500);
+  machine.handleTranscript('Nahi saadhe 5');
+  finish();
+  assert.equal(machine.getPending()?.amount, 0);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+
+  machine.handleTranscript('पचपन सौ');
+  finish();
+  machine.manualConfirm();
+  await Promise.resolve();
+  assert.deepEqual(saved.map((entry) => entry.amount), [5500]);
+});

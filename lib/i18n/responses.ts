@@ -142,6 +142,10 @@ export function missingAmount(): ResponseTemplate {
   return { text: 'Mitra, amount kitna hai?', speech: 'मित्र, अमाउंट कितना है?' };
 }
 
+export function repeatAmount(): ResponseTemplate {
+  return { text: 'Mitra, poora amount phir se boliye.', speech: 'मित्र, पूरा अमाउंट फिर से बोलिए।' };
+}
+
 export function ambiguousAmount(value: number, alternatives: string[]): ResponseTemplate {
   const altText = alternatives.join(' ya ');
   const altSpeech = alternatives.join(' या ');

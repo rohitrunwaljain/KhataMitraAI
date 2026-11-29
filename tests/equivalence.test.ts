@@ -46,13 +46,11 @@ describe('Equivalent amounts: ₹1,500', () => {
     'dedh hazaar',
     'dedh hazar',
     'dedh hazaar rupaye',
-    'dedh',
     'ek hazaar paanch sau',
     'pandrah sau',
     '1500',
     'fifteen hundred',
     'डेढ़ हज़ार',
-    'डेढ़',
   ];
 
   for (const expr of expressions) {
@@ -67,12 +65,10 @@ describe('Equivalent amounts: ₹5,500', () => {
   const expressions = [
     'saadhe paanch hazaar',
     'saadhe paanch hazar',
-    'saadhe paanch',
     'paanch hazaar paanch sau',
     '5500',
     'five thousand five hundred',
     'साढ़े पांच हज़ार',
-    'साढ़े पांच',
   ];
 
   for (const expr of expressions) {
@@ -268,6 +264,13 @@ describe('Fractional expressions (generalized)', () => {
 });
 
 describe('Ambiguity detection', () => {
+  for (const phrase of ['dedh', 'डेढ़', 'saadhe paanch', 'साढ़े पांच']) {
+    it(`"${phrase}" requires a scale instead of assuming thousands`, () => {
+      assert.equal(extractAmount(phrase), null);
+      assert.equal(extractAmountDetailed(phrase)?.ambiguous, true);
+    });
+  }
+
   it('"sawa do" without explicit scale should be ambiguous', () => {
     const detail = extractAmountDetailed('sawa do');
     assert.ok(detail, 'should extract an amount');
@@ -366,8 +369,9 @@ describe('Backward compatibility — existing test cases', () => {
     assert.equal(extractAmount('saadhe paanch hazaar'), 5500);
   });
 
-  it('"saadhe paanch" → 5500', () => {
-    assert.equal(extractAmount('saadhe paanch'), 5500);
+  it('"saadhe paanch" needs an explicit scale', () => {
+    assert.equal(extractAmount('saadhe paanch'), null);
+    assert.equal(extractAmountDetailed('saadhe paanch')?.ambiguous, true);
   });
 
   it('"dedh hazaar" → 1500', () => {
@@ -378,12 +382,14 @@ describe('Backward compatibility — existing test cases', () => {
     assert.equal(extractAmount('dhai hazaar'), 2500);
   });
 
-  it('"dedh" → 1500', () => {
-    assert.equal(extractAmount('dedh'), 1500);
+  it('"dedh" needs an explicit scale', () => {
+    assert.equal(extractAmount('dedh'), null);
+    assert.equal(extractAmountDetailed('dedh')?.ambiguous, true);
   });
 
-  it('"dhai" → 2500', () => {
-    assert.equal(extractAmount('dhai'), 2500);
+  it('"dhai" needs an explicit scale', () => {
+    assert.equal(extractAmount('dhai'), null);
+    assert.equal(extractAmountDetailed('dhai')?.ambiguous, true);
   });
 
   it('"ek lakh" → 100000', () => {

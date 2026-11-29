@@ -223,6 +223,10 @@ export function parseCommand(text: string): ParseResult {
     };
   }
 
+  if (!isQuery && amountDetail?.ambiguous) {
+    return { intent: 'correct', correctionAmbiguous: true, raw };
+  }
+
   // 3. CORRECTION: "nahi" + amount, or bare amount (in context of pending tx)
   if (containsAny(normalized, CANCEL_KEYWORDS) && amount !== null && amount > 0) {
     return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
