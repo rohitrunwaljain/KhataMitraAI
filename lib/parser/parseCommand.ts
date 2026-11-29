@@ -13,6 +13,7 @@ export type ParseIntent =
   | 'cancel'
   | 'correct'
   | 'query'
+  | 'clarify_type'
   | 'unknown';
 
 export interface ParsedTransaction {
@@ -31,6 +32,10 @@ export interface ParseResult {
   intent: ParseIntent;
   transaction?: ParsedTransaction;
   correctedAmount?: number;
+  amount?: number;
+  creditDirectionUnclear?: boolean;
+  partyName?: string;
+  paymentMethod?: PaymentMethod;
   correctionAmbiguous?: boolean;
   query?: {
     type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total';
@@ -60,10 +65,7 @@ function containsAnyDevanagari(text: string, keywords: string[]): boolean {
 }
 
 function detectTransactionType(text: string): TransactionType | null {
-  const repayment = TYPE_KEYWORDS.find(({ type }) => type === 'udhaar_repaid')!;
-  const candidates = /(?:\budhaa?r\b|उधार|उधारी|\brepaid\b|\bpaid back\b)/u.test(text)
-    ? [repayment, ...TYPE_KEYWORDS] : TYPE_KEYWORDS;
-  for (const { type, keywords } of candidates) {
+  for (const { type, keywords } of TYPE_KEYWORDS) {
     // Use includes for Devanagari (word boundaries don't work), regex for Roman
     if (containsAny(text, keywords.filter((k) => /^[a-z]/i.test(k)))) {
       return type;
@@ -193,7 +195,7 @@ export function parseCommand(text: string): ParseResult {
   }
 
   const wordCount = normalized.split(/\s+/).length;
-  const txType = detectTransactionType(normalized);
+
   const amountDetail = safeExtractAmountDetailed(normalized, wordCount);
   const amount = amountDetail?.amount ?? null;
   const isQuery = hasQueryWord(normalized);
@@ -206,6 +208,27 @@ export function parseCommand(text: string): ParseResult {
       return { intent: 'query', query, raw };
     }
   }
+
+  const currency = normalized.includes('₹') || containsAny(normalized, ['rupees', 'rupee', 'rupaye', 'rupay', 'रुपये', 'रुपए', 'रुपया']);
+  const canonical = containsAny(normalized, ['udhaar', 'udhar', 'udar', 'उधार', 'ऊधार', 'उधारी']);
+  // “उधर” also means “over there”. Require a currency construction that
+  // treats it as a noun, not a command such as “500 रुपये उधर भेजो”.
+  const contextual = /(?:^| )(?:(?:रुपये|रुपए|rupees?|rupaye) +(?:के|का|की|ka|ki) +उधर(?=$|[ ।.!?])|(?:रुपये|रुपए|rupees?|rupaye) +उधर[।.!? ]*$)/u.test(normalized);
+  const credit = canonical || contextual;
+  const given = credit && (containsAny(normalized, [
+    'diya', 'diye', 'दिया', 'दिए', 'दिये', 'दिली', 'दिले', 'given',
+  ]) || containsAny(normalized, ['udhaar de', 'udhar de', 'उधार दे']));
+  const repaid = credit && containsAny(normalized, [
+    'wapas', 'wapis', 'vapas', 'chukta', 'वापस', 'वापिस', 'चुकता', 'चुकाया', 'परत', 'repaid', 'paid back',
+  ]);
+  const financeDetails = {
+    amount: !amountDetail?.ambiguous ? amount ?? undefined : undefined,
+    partyName: extractPartyName(normalized), paymentMethod: detectPaymentMethod(normalized),
+  };
+  if (credit && !given && !repaid) {
+    return { intent: 'clarify_type', creditDirectionUnclear: true, ...financeDetails, raw };
+  }
+  const txType = repaid ? 'udhaar_repaid' : given ? 'udhaar_given' : detectTransactionType(normalized);
 
   // 2. RECORD: If a transaction type is detected, this is a recording command
   if (txType) {
@@ -233,6 +256,10 @@ export function parseCommand(text: string): ParseResult {
     return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
   }
 
+  if (!isQuery && currency && amount && !isAmountReply(normalized)) {
+    return { intent: 'clarify_type', ...financeDetails, raw };
+  }
+
   // Amount-only replies can include multiple scales and a currency suffix.
   const currencySuffix = /(?:^| )(?:rupees?|rupaye|rupay|रुपये|रुपए)[।.!]?$/u.test(normalized);
   if (!isQuery && amount !== null && amount > 0 && (wordCount <= 4 || currencySuffix || isAmountReply(normalized))) {
@@ -258,7 +285,7 @@ export function parseCommand(text: string): ParseResult {
   return { intent: 'unknown', raw };
 }
 
-function buildDescription(type: TransactionType, amount: number, text: string): string {
+export function buildDescription(type: TransactionType, amount: number, text: string): string {
   const typeLabels: Record<TransactionType, string> = {
     sale: 'Bikri',
     purchase: 'Kharid',

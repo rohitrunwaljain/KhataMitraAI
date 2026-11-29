@@ -14,7 +14,7 @@ import {
 } from '../i18n/responses';
 import { normalizeNameText, stripNamePhrase } from './customerName';
 import { extractAmountDetailed, isAmountReply, normalizeAmountText } from '../parser/numbers';
-import { normalize, parseCommand } from '../parser/parseCommand';
+import { buildDescription, normalize, parseCommand, type ParseResult } from '../parser/parseCommand';
 
 /**
  * Conversation state machine for the voice-first workflow.
@@ -47,6 +47,7 @@ export type ConversationState =
   | 'listening'
   | 'processing'
   | 'confirming'
+  | 'awaiting_type'
   | 'awaiting_name'
   | 'speaking'
   | 'saving'
@@ -153,6 +154,7 @@ const EXPLICIT_CONFIRMATION = /^(?:(?:haan|han|yes|हाँ|हां)(?:[ ,]+(
 
 export class ConversationMachine {
   private state: ConversationState = 'idle';
+  private typeDraft: Pick<ParseResult, 'amount' | 'creditDirectionUnclear' | 'partyName' | 'paymentMethod'> | null = null;
   private pending: PendingTransaction | null = null;
   private listeners: Set<ConversationListener> = new Set();
   private unclearCount = 0;
@@ -198,6 +200,7 @@ export class ConversationMachine {
   }
 
   private restingState(): ConversationState {
+    if (this.typeDraft) return 'awaiting_type';
     if (!this.pending) return 'idle';
     return this.requiresName() && !this.needsAmount ? 'awaiting_name' : 'confirming';
   }
@@ -257,6 +260,19 @@ export class ConversationMachine {
       transaction?.type === candidate.type && transaction.partyName === candidate.partyName);
     let primary = previous === 'idle' && parsed.intent === 'unknown' && !this.pending && consistent
       ? recordAlternatives[0] : parsed;
+    const conflictingType = !this.pending && !this.typeDraft && primary.transaction
+      && recordAlternatives.some(({ transaction }) => transaction?.type !== primary.transaction?.type);
+    if (conflictingType) {
+      const transaction = primary.transaction!;
+      const creditTypes = ['udhaar_given', 'udhaar_repaid'];
+      primary = {
+        intent: 'clarify_type',
+        amount: transaction.amountAmbiguous ? undefined : transaction.amount,
+        creditDirectionUnclear: creditTypes.includes(transaction.type)
+          && recordAlternatives.every(({ transaction }) => !!transaction && creditTypes.includes(transaction.type)),
+        raw,
+      };
+    }
     // A missing primary amount can be recovered from complete, same-type
     // alternatives only when every usable amount agrees. Partial primaries
     // still require a repeat so their modifiers cannot be dropped.
@@ -273,12 +289,12 @@ export class ConversationMachine {
         alt.intent === 'correct' && !alt.correctionAmbiguous && !!alt.correctedAmount && isAmountReply(alt.raw));
       if (completeReply) primary = completeReply;
     }
-    const primaryAmount = primary.transaction?.amount ?? primary.correctedAmount;
+    const primaryAmount = primary.transaction?.amount ?? primary.correctedAmount ?? primary.amount;
     const amountConflict = primaryAmount != null && primaryAmount > 0 && alternativesParsed.some((alt) => {
       const targetType = primary.transaction?.type ?? (primary.intent === 'correct' ? this.pending?.type : undefined);
       const sameType = targetType !== undefined && alt.transaction?.type === targetType;
-      if (!sameType && alt.intent !== 'correct') return false;
-      const amount = alt.transaction?.amount ?? alt.correctedAmount;
+      if (!sameType && alt.intent !== 'correct' && primary.intent !== 'clarify_type' && alt.intent !== 'clarify_type') return false;
+      const amount = alt.transaction?.amount ?? alt.correctedAmount ?? alt.amount;
       if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) {
         return !extractAmountDetailed(alt.raw)?.alternatives?.includes(String(primaryAmount));
       }
@@ -293,7 +309,7 @@ export class ConversationMachine {
       rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(transcript),
       alternativeAmounts: alternativesParsed.map((alt) => {
         if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) return 'amount unclear';
-        const amount = alt.transaction?.amount ?? alt.correctedAmount;
+        const amount = alt.transaction?.amount ?? alt.correctedAmount ?? alt.amount;
         return amount ? `₹${amount}` : undefined;
       }),
       intent: primary.intent, parsedAmount: primaryAmount || null,
@@ -305,6 +321,22 @@ export class ConversationMachine {
     if (primary.intent === 'cancel') {
       this.updateDebug({ outcome: 'Cancellation recognized' });
       this.manualCancel();
+      return;
+    }
+    if (this.typeDraft) {
+      this.resolveType(primary, alternativesParsed);
+      return;
+    }
+    if (!this.pending && (primary.intent === 'clarify_type' ||
+        (primary.intent === 'correct' && primaryAmount && isAmountReply(primary.raw)))) {
+      this.typeDraft = {
+        amount: needsRepeat ? undefined : primaryAmount,
+        creditDirectionUnclear: primary.creditDirectionUnclear,
+        partyName: primary.partyName,
+        paymentMethod: primary.paymentMethod,
+      };
+      this.updateDebug({ outcome: 'Transaction type needs clarification' });
+      this.promptType();
       return;
     }
     if (explicitConfirm && previous === 'confirming' && !this.needsAmount) {
@@ -351,6 +383,43 @@ export class ConversationMachine {
         this.updateDebug({ outcome: this.pending ? 'Reply did not match the pending entry' : 'No transaction detected' });
         this.retry(this.needsAmount ? repeatAmount() : unclear());
     }
+  }
+
+  private promptType(isRetry = false): void {
+    const text = this.typeDraft?.creditDirectionUnclear
+      ? this.marathi ? 'मित्र, ही नवीन उधारी आहे की उधारीची परतफेड?' : 'मित्र, यह नया उधार है या उधार की वापसी?'
+      : this.marathi ? 'मित्र, कोणता व्यवहार नोंदवू?' : 'मित्र, कौन सा लेन-देन लिखूँ?';
+    const response = { text, speech: text };
+    if (isRetry) this.retry(response);
+    else this.speak(response, 'awaiting_type', true);
+  }
+
+  private resolveType(primary: ParseResult, alternatives: ParseResult[]): void {
+    const draft = this.typeDraft!;
+    const transaction = primary.transaction;
+    const reply = normalize(primary.raw).replace(/[।.!?]+$/u, '');
+    const direction = /^(?:diya|diye|दिया|दिए|दिये|दिली|given)$/u.test(reply) ? 'udhaar_given'
+      : /^(?:wapas mila|wapas mile|वापस मिला|वापस मिले|वापस मिली|परत मिळाली|repaid)$/u.test(reply) ? 'udhaar_repaid'
+      : undefined;
+    const type = draft.creditDirectionUnclear ? direction ?? transaction?.type : transaction?.type;
+    const matchesCredit = type === 'udhaar_given' || type === 'udhaar_repaid';
+    const conflict = alternatives.some((alt) => alt.transaction && alt.transaction.type !== type);
+    if (!type || conflict || (draft.creditDirectionUnclear && !matchesCredit)) {
+      this.promptType(true);
+      return;
+    }
+    const hasDifferentAmount = !!(draft.amount && transaction?.amount && draft.amount !== transaction.amount);
+    const amountAmbiguous = transaction?.amountAmbiguous || hasDifferentAmount
+      || alternatives.some((alt) => alt.transaction?.amountAmbiguous ||
+        (!!alt.transaction?.amount && alt.transaction.amount !== (draft.amount ?? transaction?.amount)));
+    const amount = amountAmbiguous ? 0 : draft.amount ?? transaction?.amount ?? 0;
+    this.typeDraft = null;
+    this.handleRecordIntent({
+      type, amount, amountAmbiguous,
+      description: buildDescription(type, amount, reply),
+      partyName: transaction?.partyName ?? draft.partyName,
+      paymentMethod: transaction?.paymentMethod ?? draft.paymentMethod,
+    });
   }
 
   private captureName(transcript: string, alternatives: readonly string[] = []): void {
@@ -494,6 +563,7 @@ export class ConversationMachine {
 
   manualCancel(): void {
     if (this.state === 'saving' || this.speaking || this.disposed) return;
+    this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;
     this.unclearCount = 0;
@@ -545,7 +615,7 @@ export class ConversationMachine {
     this.unclearCount++;
     const exhausted = this.unclearCount > 2;
     if (exhausted) this.unclearCount = 0;
-    const retryResponse = this.marathi ? marathiResponse(exhausted
+    const retryResponse = this.marathi && !this.typeDraft ? marathiResponse(exhausted
       ? 'मित्र, माईकवर टॅप करून पुन्हा बोला.'
       : this.needsAmount ? 'मित्र, पूर्ण रक्कम पुन्हा सांगा.' : 'मित्र, पुन्हा बोला.')
       : exhausted ? maxRetriesReached() : response;
@@ -621,6 +691,7 @@ export class ConversationMachine {
 
   reset(): void {
     if (this.isBusy()) return;
+    this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;
     this.unclearCount = 0;

@@ -230,3 +230,35 @@ it('parses Marathi numbers with transaction vocabulary', () => {
     assert.equal(result.transaction?.amount, amount);
   }
 });
+
+it('retains the amount in contextual credit transcripts with missing direction', () => {
+  for (const transcript of [
+    'ढाई हजार रुपए की उधर', 'ढाई हजार रुपये का ऊधार', 'dhai hazaar rupaye ka udar',
+    'dhai hazaar udhar', '2500 udhaar',
+  ]) {
+    const result = parseCommand(transcript);
+    assert.equal(result.intent, 'clarify_type', transcript);
+    assert.equal(result.amount, 2500, transcript);
+    assert.equal(result.creditDirectionUnclear, true, transcript);
+  }
+  assert.equal(parseCommand('वह उधर गया').intent, 'unknown');
+  assert.equal(parseCommand('500 रुपये उधर भेजो').creditDirectionUnclear, undefined);
+  assert.equal(parseCommand('ढाई हजार रुपए की उधर दिए').transaction?.type, 'udhaar_given');
+  assert.equal(parseCommand('ढाई हजार रुपए की उधर वापस मिली').transaction?.type, 'udhaar_repaid');
+});
+
+it('matches common Hindi transaction transcript variants by category', () => {
+  for (const [transcript, type] of [
+    ['500 रुपए की बिकरी', 'sale'],
+    ['500 रुपए की खरिदी', 'purchase'],
+    ['500 रुपए का खरचा', 'expense'],
+    ['500 रुपए पेमेंट मिला', 'receipt'],
+    ['500 रुपए सप्लायर पेमेंट', 'supplier_payment'],
+    ['500 rupaye udar diye', 'udhaar_given'],
+    ['500 rupaye udar wapis mile', 'udhaar_repaid'],
+  ]) {
+    const result = parseCommand(transcript);
+    assert.equal(result.transaction?.type, type, transcript);
+    assert.equal(result.transaction?.amount, 500, transcript);
+  }
+});

@@ -24,6 +24,7 @@ const STATE_LABELS: Record<string, string> = {
   listening: 'Boliye, Mitra!',
   processing: 'Understanding your hisaab...',
   confirming: 'Tap mic to reply',
+  awaiting_type: 'Clarify transaction type',
   awaiting_name: 'Naam boliye',
   speaking: 'Mitra is speaking...',
   saving: 'Saving…',
@@ -484,7 +485,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
 
   const micDisabled = isProcessing || isSpeaking || isSaving;
   const showPendingCard = state.pendingTransaction !== null && !isSuccess;
-  const showTextInput = !!state.pendingTransaction || !state.supported || isError;
+  const showTextInput = state.state === 'awaiting_type' || !!state.pendingTransaction || !state.supported || isError;
 
   const [showMicHelp, setShowMicHelp] = useState(false);
 

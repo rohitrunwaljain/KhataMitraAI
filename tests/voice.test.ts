@@ -389,3 +389,37 @@ test('Marathi credit captures a name and requires explicit confirmation before s
   assert.equal(saved[0].partyName, 'रमेश कुमार');
   assert.match(spoken, /नोंद झाली/);
 });
+
+test('contextual Udhaar clarifies direction and keeps the amount through name and confirmation', async () => {
+  const { machine, saved, spoken, finish } = conversation();
+  machine.handleTranscript('ढाई हजार रुपए की उधर', ['ढाई हजार रुपये उधार दिए']);
+  assert.match(spoken(), /नया उधार है या उधार की वापसी/);
+  finish();
+  assert.equal(machine.getState(), 'awaiting_type');
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('वापस मिला');
+  assert.equal(machine.getPending()?.type, 'udhaar_repaid');
+  assert.equal(machine.getPending()?.amount, 2500);
+  finish();
+  machine.handleTranscript('रमेश कुमार');
+  finish();
+  assert.equal(saved.length, 0);
+  machine.handleTranscript('हाँ');
+  await Promise.resolve();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].amount, 2500);
+  assert.equal(saved[0].partyName, 'रमेश कुमार');
+});
+
+test('unclassified amount survives a type-only follow-up and still requires confirmation', () => {
+  const { machine, saved, finish } = conversation();
+  machine.handleTranscript('आज पाँच सौ रुपये का हिसाब लिखो');
+  finish();
+  assert.equal(machine.getState(), 'awaiting_type');
+  machine.handleTextInput('बिकरी');
+  finish();
+  assert.equal(machine.getPending()?.type, 'sale');
+  assert.equal(machine.getPending()?.amount, 500);
+  assert.equal(saved.length, 0);
+});

@@ -17,21 +17,21 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
     type: 'sale',
     keywords: [
       'bikri', 'bikree', 'bech', 'becha', 'bechi', 'sales', 'sale',
-      'sold', 'selling', 'विक्री', 'बिक्री', 'बेच', 'बेचा', 'बेची',
+      'sold', 'selling', 'विक्री', 'बिक्री', 'बिकरी', 'बेच', 'बेचा', 'बेची',
     ],
   },
   {
     type: 'purchase',
     keywords: [
       'kharid', 'kharidi', 'khareed', 'khareeda', 'purchase', 'bought',
-      'buying', 'खरेदी', 'खरीद', 'खरीदा', 'खरीदी',
+      'buying', 'खरेदी', 'खरीद', 'खरिद', 'खरिदी', 'खरीदा', 'खरीदी',
     ],
   },
   {
     type: 'expense',
     keywords: [
       'kharcha', 'kharch', 'kharcha hua', 'expense', 'spent', 'spend',
-      'खर्च', 'खर्चा', 'खर्च हुआ',
+      'खर्च', 'खरचा', 'खर्चा', 'खर्च हुआ',
     ],
   },
   {
@@ -40,14 +40,14 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
       'rassi', 'rased', 'rasid', 'receipt', 'received', 'paiya',
       'paisa mila', 'paisa mile', 'mila', 'mile', 'receive hue',
       'payment mila', 'payment mile', 'aaya paisa', 'paisa aaya',
-      'पैसा मिला', 'पैसा मिले', 'रक्कम जमा', 'रुपये मिळाले', 'पैसे मिळाले', 'रसीद', 'राशि प्राप्त', 'मिला',
+      'पैसा मिला', 'पैसा मिले', 'रक्कम जमा', 'रुपये मिळाले', 'पैसे मिळाले', 'रसीद', 'रसीद मिली', 'पैसे मिले', 'पेमेंट मिला', 'राशि प्राप्त', 'मिला',
     ],
   },
   {
     type: 'supplier_payment',
     keywords: [
       'supplier', 'supplier ko diye', 'supplier ko diya', 'supplier payment',
-      'vendor ko diye', 'wholesaler ko', 'supplier ko', 'पुरवठादाराला', 'सप्लायर को',
+      'vendor ko diye', 'wholesaler ko', 'supplier ko', 'पुरवठादाराला', 'सप्लायर को', 'सप्लायर पेमेंट', 'आपूर्तिकर्ता को',
       'सप्लायर को दिए', 'विक्रेता को',
     ],
   },
@@ -71,8 +71,6 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
       'udhaar gaya', 'udhar gaya', 'udhaar de', 'udhar de',
       'credit diya', 'on credit', 'udhaar likha', 'udhar likha',
       'उधारी दिली', 'उधार दिले', 'उधार दिया', 'उधार दे', 'उधार गया', 'उधार लिखा',
-      // Bare "udhaar"/"udhar" — last resort, only if no wapas/chukta keyword matched
-      'udhaar', 'udhar', 'उधार',
     ],
   },
 ];
