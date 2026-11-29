@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker, isSpeechSynthesisSupported, type VoiceInfo } from '@/lib/voice/speechSynthesis';
 import { getPartyNames } from '@/lib/calculations';
+import { IndianAmountTest } from '@/components/indian-amount-test';
 import { CustomerNameTest } from '@/components/customer-name-test';
 import { Logo } from '@/components/logo';
 
@@ -22,6 +23,7 @@ export default function ProfilePage() {
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [amountTestActive, setAmountTestActive] = useState(false);
   const [nameTestActive, setNameTestActive] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<VoiceInfo[]>([]);
 
@@ -237,7 +239,7 @@ export default function ProfilePage() {
                   variant="outline"
                   size="sm"
                   onClick={handleTestVoice}
-                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive}
+                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive || amountTestActive}
                   className="w-full"
                 >
                   {testStatus === 'playing' ? (
@@ -255,8 +257,16 @@ export default function ProfilePage() {
 
           <CustomerNameTest
             knownNames={getPartyNames(transactions)}
-            voicePlaying={testStatus === 'playing'}
+            voicePlaying={testStatus === 'playing' || amountTestActive}
             onActiveChange={setNameTestActive}
+          />
+
+          <IndianAmountTest
+            locale={{ hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN' }[settings.language]}
+            hintsEnabled={!!settings.amountSpeechHints}
+            onHintsChange={(amountSpeechHints) => { void update({ amountSpeechHints }); }}
+            onActiveChange={setAmountTestActive}
+            blocked={nameTestActive || testStatus === 'playing'}
           />
 
           {/* Data Management */}

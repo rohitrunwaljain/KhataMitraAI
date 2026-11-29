@@ -315,6 +315,7 @@ function PendingCard({
           <span className="text-xs font-semibold text-orange uppercase tracking-wide">Amount Missing</span>
           <span className="text-xs text-muted-foreground">{getTxLabel(pending.type)}</span>
         </div>
+        <p className="mb-2 text-sm">Say the full amount, or enter it below.</p>
         <div className="flex items-center gap-2 mb-3">
           <Input
             type="number"
@@ -322,7 +323,6 @@ function PendingCard({
             onChange={(e) => setEditValue(e.target.value)}
             placeholder="Enter amount"
             className="w-32 h-9 text-lg font-bold"
-            autoFocus
           />
           <Button size="sm" onClick={handleSaveEdit} className="h-9" disabled={disabled}>
             <Check className="h-4 w-4 mr-1" />

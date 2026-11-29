@@ -72,3 +72,51 @@ test('diagnostic recognition reports untouched alternatives and only applies hin
     Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('recognition waits for unfinished segments and falls back when on-device hints are rejected', () => {
+  type Hypothesis = { transcript: string; confidence?: number };
+  const segment = (isFinal: boolean, ...texts: string[]) =>
+    Object.assign(texts.map((transcript) => ({ transcript })), { isFinal });
+  class MockRecognition {
+    static latest: MockRecognition;
+    processLocally = false;
+    phrases = [];
+    onerror?: (event: { error: string }) => void;
+    onresult?: (event: { resultIndex: number; results: Array<Hypothesis[] & { isFinal: boolean }> }) => void;
+    constructor() { MockRecognition.latest = this; }
+    start() {}
+    abort() {}
+  }
+
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { SpeechRecognition: MockRecognition, SpeechRecognitionPhrase: class {} },
+  });
+  try {
+    const recognizer = new VoiceRecognizer();
+    const activities: string[] = [];
+    const finals: string[][] = [];
+    recognizer.start({
+      onActivity: (event) => activities.push(event),
+      onDiagnosticResult: (results) => finals.push(results.map(({ transcript }) => transcript)),
+    }, { local: true, phrases: ['साढ़े'], fallbackToDefault: true });
+
+    const hinted = MockRecognition.latest;
+    assert.equal(hinted.processLocally, true);
+    hinted.onerror?.({ error: 'phrases-not-supported' });
+    const standard = MockRecognition.latest;
+    assert.notEqual(standard, hinted);
+    assert.equal(standard.processLocally, false);
+    assert.match(activities[0], /amount-hints-fallback/);
+    standard.onresult?.({
+      resultIndex: 0, results: [segment(true, 'साढ़े 5'), segment(false, 'हजार')],
+    });
+    assert.deepEqual(finals, []);
+    standard.onresult?.({
+      resultIndex: 1, results: [segment(true, 'साढ़े 5', 'साडे पांच'), segment(true, 'हजार', 'हज़ार')],
+    });
+    assert.deepEqual(finals, [['साढ़े 5 हजार', 'साडे पांच हजार', 'साढ़े 5 हज़ार']]);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window');
+  }
+});

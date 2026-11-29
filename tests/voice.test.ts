@@ -306,3 +306,49 @@ test('disagreeing alternatives and incomplete corrections require a new amount b
   await Promise.resolve();
   assert.deepEqual(saved.map((entry) => entry.amount), [5500]);
 });
+
+test('voice amount recovery prompts, accepts a long standalone amount and keeps the draft metadata', async () => {
+  const { machine, finish, resumes, spoken, saved } = conversation();
+  machine.handleTranscript('Ramesh ko upi udhaar diya');
+  assert.equal(machine.isAwaitingAmount(), true);
+  assert.match(spoken(), /पूरा अमाउंट फिर से बोलिए/);
+  finish();
+  assert.equal(resumes(), 1);
+  const pending = machine.getPending();
+  machine.handleTranscript('one lakh twenty five thousand five hundred');
+  finish();
+  assert.deepEqual(machine.getPending(), { ...pending, amount: 125500 });
+  assert.equal(saved.length, 0);
+  machine.manualConfirm();
+  await Promise.resolve();
+  assert.deepEqual(saved.map(({ amount }) => amount), [125500]);
+});
+
+test('missing primary amount can use an agreeing complete alternative', () => {
+  const { machine, finish, saved } = conversation();
+  machine.handleTranscript('rupaye ki bikri', [
+    'rupaye ki bikri', 'साढ़े पांच हज़ार रुपये की बिक्री', 'saadhe 5 hazaar rupaye ki bikri',
+  ]);
+  finish();
+  assert.equal(machine.getPending()?.amount, 5500);
+  assert.equal(saved.length, 0);
+});
+
+test('fractional expressions scale generically across Indian units', () => {
+  const amounts = [
+    ['साढ़े पांच सौ', 550], ['ढाई सौ', 250], ['डेढ़ सौ', 150],
+    ['पौने पांच हजार', 4750], ['साढ़े पांच लाख', 550000],
+    ['साढ़े पांच करोड़', 55000000], ['साडे पांच हजार', 5500],
+    ['दीड सौ', 150], ['अडीच हजार', 2500],
+  ] as const;
+  for (const [text, amount] of amounts) assert.equal(extractAmount(text), amount, text);
+});
+
+test('amount recovery uses an agreeing standalone alternative when the top transcript has no amount', () => {
+  const { machine, finish } = conversation();
+  machine.handleTranscript('bikri hui');
+  finish();
+  machine.handleTranscript('background', ['background', 'साढ़े पाँच हजार', 'saadhe 5 hazaar']);
+  finish();
+  assert.equal(machine.getPending()?.amount, 5500);
+});

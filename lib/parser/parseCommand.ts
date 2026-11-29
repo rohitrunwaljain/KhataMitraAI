@@ -1,5 +1,5 @@
 import type { TransactionType, PaymentMethod } from '../types';
-import { extractAmount, extractAmountDetailed, convertDevanagariDigits } from './numbers';
+import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply } from './numbers';
 import {
   TYPE_KEYWORDS,
   CONFIRM_KEYWORDS,
@@ -234,7 +234,7 @@ export function parseCommand(text: string): ParseResult {
 
   // Amount-only replies can include multiple scales and a currency suffix.
   const currencySuffix = /(?:^| )(?:rupees?|rupaye|rupay|रुपये|रुपए)[।.!]?$/u.test(normalized);
-  if (!isQuery && amount !== null && amount > 0 && (wordCount <= 4 || currencySuffix)) {
+  if (!isQuery && amount !== null && amount > 0 && (wordCount <= 4 || currencySuffix || isAmountReply(normalized))) {
     return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
   }
 

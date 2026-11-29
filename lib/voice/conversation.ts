@@ -7,14 +7,13 @@ import {
   cancelled,
   unclear,
   maxRetriesReached,
-  missingAmount,
   missingPartyName,
   repeatAmount,
   saveFailure,
   type ResponseTemplate,
 } from '../i18n/responses';
 import { normalizeNameText, stripNamePhrase } from './customerName';
-import { normalizeAmountText } from '../parser/numbers';
+import { extractAmountDetailed, isAmountReply, normalizeAmountText } from '../parser/numbers';
 import { normalize, parseCommand } from '../parser/parseCommand';
 
 /**
@@ -218,18 +217,35 @@ export class ConversationMachine {
     const recordAlternatives = alternativesParsed.filter(({ intent }) => intent === 'record');
     const candidate = recordAlternatives[0]?.transaction;
     const consistent = candidate && recordAlternatives.every(({ transaction }) =>
-      transaction?.type === candidate.type && transaction.amount === candidate.amount
-        && transaction.partyName === candidate.partyName);
-    const primary = previous === 'idle' && parsed.intent === 'unknown' && !this.pending && consistent
+      transaction?.type === candidate.type && transaction.partyName === candidate.partyName);
+    let primary = previous === 'idle' && parsed.intent === 'unknown' && !this.pending && consistent
       ? recordAlternatives[0] : parsed;
+    // A missing primary amount can be recovered from complete, same-type
+    // alternatives only when every usable amount agrees. Partial primaries
+    // still require a repeat so their modifiers cannot be dropped.
+    if (primary.transaction?.amount === 0 && !primary.transaction.amountAmbiguous) {
+      const matches = recordAlternatives.filter(({ transaction }) =>
+        transaction?.type === primary.transaction!.type && !transaction?.amountAmbiguous && !!transaction?.amount);
+      const amount = matches[0]?.transaction?.amount;
+      if (amount && matches.every(({ transaction }) => transaction?.amount === amount)) {
+        primary = { ...primary, transaction: { ...primary.transaction, amount } };
+      }
+    }
+    if (this.isAwaitingAmount() && primary.intent === 'unknown' && !extractAmountDetailed(transcript)) {
+      const completeReply = alternativesParsed.find((alt) =>
+        alt.intent === 'correct' && !alt.correctionAmbiguous && !!alt.correctedAmount && isAmountReply(alt.raw));
+      if (completeReply) primary = completeReply;
+    }
     const primaryAmount = primary.transaction?.amount ?? primary.correctedAmount;
     const amountConflict = primaryAmount != null && primaryAmount > 0 && alternativesParsed.some((alt) => {
       const targetType = primary.transaction?.type ?? (primary.intent === 'correct' ? this.pending?.type : undefined);
       const sameType = targetType !== undefined && alt.transaction?.type === targetType;
       if (!sameType && alt.intent !== 'correct') return false;
       const amount = alt.transaction?.amount ?? alt.correctedAmount;
-      return alt.transaction?.amountAmbiguous || alt.correctionAmbiguous
-        || (amount != null && amount > 0 && amount !== primaryAmount);
+      if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) {
+        return !extractAmountDetailed(alt.raw)?.alternatives?.includes(String(primaryAmount));
+      }
+      return amount != null && amount > 0 && amount !== primaryAmount;
     });
     const needsRepeat = !!(primary.transaction?.amountAmbiguous || primary.correctionAmbiguous || amountConflict);
     const explicitConfirm = EXPLICIT_CONFIRMATION.test(normalize(transcript).replace(/[।.!]+$/u, ''));
@@ -257,15 +273,28 @@ export class ConversationMachine {
     }
     this.setState('processing', { transcript });
     switch (primary.intent) {
-      case 'record':
+      case 'record': {
         const transaction = primary.transaction!;
+        if (this.isAwaitingAmount()) {
+          if (!needsRepeat && transaction.type === this.pending!.type && transaction.amount > 0) {
+            this.applyAmount(transaction.amount);
+          } else {
+            this.retry(repeatAmount());
+          }
+          break;
+        }
         this.handleRecordIntent(needsRepeat ? { ...transaction, amount: 0, amountAmbiguous: true } : transaction);
         break;
+      }
       case 'correct':
         if (this.pending) {
           if (needsRepeat) {
             this.needsAmount = true;
-            this.pending = { ...this.pending, amount: 0, description: '' };
+            this.pending = { ...this.pending, amount: 0 };
+            this.retry(repeatAmount());
+          } else if (this.needsAmount && !isAmountReply(primary.raw) &&
+            !isAmountReply(normalize(primary.raw).replace(/^(?:nahi|nahin|नहीं|नही|no)[ ,]+/u, ''))) {
+            this.updateDebug({ outcome: 'Expected a complete standalone amount' });
             this.retry(repeatAmount());
           } else {
             this.applyAmount(primary.correctedAmount!);
@@ -280,7 +309,7 @@ export class ConversationMachine {
         break;
       default:
         this.updateDebug({ outcome: this.pending ? 'Reply did not match the pending entry' : 'No transaction detected' });
-        this.retry(this.needsAmount ? missingAmount() : unclear());
+        this.retry(this.needsAmount ? repeatAmount() : unclear());
     }
   }
 
@@ -330,6 +359,16 @@ export class ConversationMachine {
     this.nameCaptureFailed();
   }
 
+  isAwaitingAmount(): boolean {
+    return this.pending !== null && this.needsAmount;
+  }
+
+  amountCaptureFailed(): boolean {
+    if (this.isBusy() || this.disposed || !this.isAwaitingAmount()) return false;
+    this.retry(repeatAmount());
+    return true;
+  }
+
   nameCaptureFailed(): boolean {
     if (this.isBusy() || this.restingState() !== 'awaiting_name') return false;
     this.nameAttempts++;
@@ -359,12 +398,12 @@ export class ConversationMachine {
       description: tx.description, partyName: tx.partyName, paymentMethod: tx.paymentMethod,
     };
     if (!tx.amountAmbiguous) this.updateDebug({ outcome: tx.amount > 0 ? 'Amount parsed; confirmation required' : 'Amount missing' });
-    this.promptPending(tx.amountAmbiguous ? repeatAmount() : undefined);
+    this.promptPending();
   }
 
   private promptPending(clarification?: ResponseTemplate): void {
     const tx = this.pending!;
-    const response = clarification ?? (this.needsAmount ? missingAmount()
+    const response = clarification ?? (this.needsAmount ? repeatAmount()
       : this.requiresName() ? missingPartyName(tx.type)
       : confirmTransaction(tx.type, tx.amount, tx.partyName));
     this.speak(response, this.restingState(), true);
@@ -406,7 +445,7 @@ export class ConversationMachine {
 
   private applyAmount(amount: number): void {
     if (!this.pending || !Number.isFinite(amount) || amount <= 0) return;
-    this.pending = { ...this.pending, amount, description: '' };
+    this.pending = { ...this.pending, amount };
     this.needsAmount = false;
     this.unclearCount = 0;
     const response = this.requiresName() ? undefined

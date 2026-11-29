@@ -187,20 +187,20 @@ const FRACTIONAL_RULES: FractionalRule[] = [
   // Dedh = 1.5 × unit.  "dedh hazaar" = 1500, "dedh sau" = 150
   // compute(1) = 1.5, compute(100) = 150, compute(1000) = 1500
   {
-    keywords: ['dedh', 'deddh', 'deṛh', 'डेढ'],
+    keywords: ['dedh', 'deddh', 'deṛh', 'डेढ', 'दीड'],
     implicitBase: 1,
     compute: (u) => 1.5 * u,
   },
   // Dhai = 2.5 × unit.  "dhai hazaar" = 2500, "dhai sau" = 250
   {
-    keywords: ['dhai', 'dhaai', 'dhayi', 'ढाई', 'ढाइ'],
+    keywords: ['dhai', 'dhaai', 'dhayi', 'ढाई', 'ढाइ', 'अडीच'],
     implicitBase: 1,
     compute: (u) => 2.5 * u,
   },
   // Saadhe = number + 0.5.  "saadhe paanch" = 5.5, "saadhe paanch hazaar" = 5500
   // compute(5) = 5.5, then × scale
   {
-    keywords: ['saadhe', 'sadhe', 'saade', 'sade', 'साढे', 'साडे'],
+    keywords: ['saadhe', 'sadhe', 'saade', 'sade', 'saarhe', 'saaḍhe', 'साढे', 'साडे'],
     compute: (u) => u + 0.5,
   },
   // Sawa = number + 0.25.  "sawa do" = 2.25, "sawa hazaar" = 1.25*1000=1250
@@ -438,4 +438,13 @@ export function extractAmountDetailed(text: string): AmountExtraction | null {
     return { value: 0, matchedText: '', ambiguous: true };
   }
   return null;
+}
+
+/** A standalone reply can be long, but must contain only amount words. */
+export function isAmountReply(text: string): boolean {
+  const words = normalizeAmountText(text).split(' ').filter(Boolean);
+  return words.length > 0 && words.every((word) => (
+    lookupNumberWord(word) !== null || lookupMultiplier(word) !== null ||
+    FRACTION_BY_TOKEN.has(word) || /^(?:rupay[ea]?|rupees?|रुपये|रुपए|रुपया)$/u.test(word)
+  ));
 }
