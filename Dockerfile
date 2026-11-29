@@ -1,22 +1,18 @@
 FROM node:22-alpine AS base
 
-# Stage 1: Install dependencies
-FROM base AS deps
-WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN --mount=type=secret,id=registry_ca \
-    if [ -f /run/secrets/registry_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/registry_ca; fi; \
-    npm ci --include=dev --no-audit --no-fund
-
-# Stage 2: Build the application
+# Stage 1: Install dependencies and build
 FROM base AS builder
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN npm run build
+RUN --mount=type=secret,id=registry_ca \
+    if [ -f /run/secrets/registry_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/registry_ca; fi; \
+    npm ci --include=dev --no-audit --no-fund && \
+    npm run build && \
+    npm cache clean --force && \
+    rm -rf node_modules .next/cache
 
-# Stage 3: Production runner
+# Stage 2: Production runner
 FROM base AS runner
 WORKDIR /app
 
