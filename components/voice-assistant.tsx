@@ -81,6 +81,20 @@ function DebugRow({ label, value }: { label: string; value: string | undefined |
   );
 }
 
+function RecognitionDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | null }) {
+  return (
+    <>
+      <DebugRow label="Environment" value={debug?.recognitionEnvironment} />
+      <DebugRow label="Language" value={debug?.recognitionLanguage} />
+      <DebugRow label="Recog. settings" value={debug?.recognitionSettings} />
+      <DebugRow label="Result events" value={debug?.resultEventCount?.toString()} />
+      <DebugRow label="Last duration" value={debug?.recognitionDurationMs == null ? undefined : `${debug.recognitionDurationMs} ms`} />
+      <DebugRow label="Termination" value={debug?.terminationReason} />
+      <DebugRow label="Retry reason" value={debug?.retryReason} />
+    </>
+  );
+}
+
 function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: boolean }) {
   const [open, setOpen] = useState(false);
 
@@ -98,7 +112,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
       {open && (
         <Card className="mt-2 p-3 bg-secondary/30 border-border/50 animate-fade-in">
           <DebugRow label="Listening turn" value={debug?.recognitionTurn?.toString()} />
-          <DebugRow label="Language" value={debug?.recognitionLanguage} />
+          <RecognitionDebugRows debug={debug} />
           <DebugRow label="Interim" value={debug?.interimTranscript} />
           <DebugRow label="Raw transcript" value={debug?.rawTranscript} />
           {debug?.alternatives && debug.alternatives.length > 0 && (
@@ -129,7 +143,7 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
                   <summary className="cursor-pointer break-words">
                     Turn {turn.recognitionTurn} · {turn.startedState} → {turn.state} · {turn.parsedAmount != null && `₹${turn.parsedAmount} · `}{turn.outcome ?? 'No final transcript'}
                   </summary>
-                  <DebugRow label="Language" value={turn.recognitionLanguage} />
+                  <RecognitionDebugRows debug={turn} />
                   <DebugRow label="Interim" value={turn.interimTranscript} />
                   <DebugRow label="Raw transcript" value={turn.rawTranscript} />
                   <DebugRow label="Normalized" value={turn.normalizedText} />

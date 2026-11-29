@@ -39,6 +39,7 @@ interface SpeechRecognitionLike {
   onspeechstart: (() => void) | null;
   onstart: (() => void) | null;
   onend: (() => void) | null;
+  onnomatch: (() => void) | null;
 }
 
 interface SpeechRecognitionPhraseLike {
@@ -96,6 +97,7 @@ export interface RecognitionAlternative {
 interface RecognitionOptions {
   local?: boolean;
   phrases?: readonly string[];
+  acceptLateResult?: boolean;
 }
 
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
@@ -115,7 +117,7 @@ export interface RecognitionCallbacks {
   onActivity?: (event: string) => void;
   onInterim?: (text: string) => void;
   onDiagnosticResult?: (alternatives: RecognitionAlternative[]) => void;
-  onFinal?: (text: string, alternatives?: string[]) => void;
+  onFinal?: (text: string, alternatives?: string[], raw?: string) => void;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (error: string) => void;
@@ -184,12 +186,13 @@ export class VoiceRecognizer {
       };
       recognition.onresult = (event) => {
         if (!current()) return;
+        callbacks.onActivity?.('result-event');
         const result = event.results[event.resultIndex];
         if (!result?.[0]) return;
         const primary = result[0].transcript.trim();
         if (!primary && !callbacks.onDiagnosticResult) return;
         if (!result.isFinal) {
-          callbacks.onInterim?.(primary);
+          callbacks.onInterim?.(result[0].transcript);
           return;
         }
         this.abort();
@@ -199,8 +202,11 @@ export class VoiceRecognizer {
           })));
         }
         if (callbacks.onFinal) {
-          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()));
+          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()), result[0].transcript);
         }
+      };
+      recognition.onnomatch = () => {
+        if (current()) callbacks.onActivity?.('browser-no-match');
       };
       recognition.onerror = (event) => {
         if (!current()) return;
@@ -209,7 +215,7 @@ export class VoiceRecognizer {
       };
       recognition.onend = () => {
         if (!current()) return;
-        this.recognition = null;
+        if (!options.acceptLateResult) this.recognition = null;
         callbacks.onEnd?.();
       };
       recognition.start();

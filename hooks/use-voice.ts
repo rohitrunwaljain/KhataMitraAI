@@ -17,6 +17,8 @@ const START_TIMEOUT = 30000;
 const FINAL_RESULT_WINDOW = 8000;
 const CAPTURE_WATCHDOG = 45000;
 const MAX_RESTARTS = 4;
+const DESKTOP_FINAL_WINDOW = 12000;
+const DESKTOP_END_GRACE = 400;
 
 export interface VoiceState {
   state: ConversationState;
@@ -76,12 +78,20 @@ export function useVoice(
     let handsFree = false;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent ?? '';
+    const uaData = typeof navigator === 'undefined' ? undefined
+      : (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+    const mobile = uaData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const desktopChrome = !mobile && /\bChrome\//.test(ua) && !/\b(?:Edg|OPR)\//.test(ua);
+    let endAttempt: ((reason: string) => void) | undefined;
     const language = () => ({
       hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN',
     })[latest.current.settings.language];
     const log = (event: string, error?: string) => machine.log(event, error);
 
-    function stopInput() {
+    function stopInput(reason = 'Turn closed by app') {
+      endAttempt?.(reason);
+      endAttempt = undefined;
       turn++;
       windowOpen = false;
       clearTimeout(deadline);
@@ -97,6 +107,14 @@ export function useVoice(
       const nameTurn = machine.getState() === 'awaiting_name';
       const amountTurn = machine.isAwaitingAmount();
       machine.beginListeningTurn(session, recognitionLanguage);
+      machine.updateDebug({
+        resultEventCount: 0,
+        recognitionEnvironment: mobile ? 'Mobile' : desktopChrome ? 'Desktop Chrome' : 'Desktop / other browser',
+        recognitionSettings: `Browser default · continuous off · interim on · 5 alternatives${desktopChrome ? ' · desktop final grace' : ''}`,
+      });
+      let resultEventCount = 0;
+      let audioEnded = false;
+      let endPending = false;
       let restarts = 0;
       let ready = false;
       let phase: 'waiting' | 'speaking' | 'finalizing' = 'waiting';
@@ -105,7 +123,7 @@ export function useVoice(
       const current = () => mounted && session === turn;
       const finish = (reason: string) => {
         if (!current()) return;
-        stopInput();
+        stopInput(reason);
         const timedOut = ['start-timeout', 'response-timeout', 'final-result-timeout', 'capture-watchdog', 'name-no-final', 'amount-no-final'].includes(reason);
         machine.updateDebug({ outcome: reason === 'name-no-final' ? 'Browser ended without a final name' : reason });
         log(reason, timedOut ? undefined : reason);
@@ -140,17 +158,25 @@ export function useVoice(
         schedule('final-result-timeout', FINAL_RESULT_WINDOW);
       };
 
-      const handleFinal = (text: string, alternatives?: string[]) => {
+      const handleFinal = (text: string, alternatives?: string[], raw = text) => {
         if (!current() || !ready) return;
-        stopInput();
-        machine.updateDebug({ rawTranscript: text, alternatives, outcome: 'Final transcript received' });
+        stopInput('Final transcript accepted from browser');
+        machine.updateDebug({ rawTranscript: raw, alternatives, outcome: 'Final transcript received' });
         log('final-result');
         setState((prev) => ({ ...prev, transcript: text }));
-        if (!machine.handleTranscript(text, alternatives) && handsFree) listen(true);
+        if (!machine.handleTranscript(text, alternatives, raw) && handsFree) listen(true);
       };
 
       const start = () => {
         if (!current()) return;
+        audioEnded = false;
+        endPending = false;
+        const startedAt = Date.now();
+        endAttempt = (reason) => {
+          const duration = Date.now() - startedAt;
+          machine.updateDebug({ recognitionDurationMs: duration, terminationReason: reason });
+          log(`recognition-session-ended: ${reason} (${duration} ms)`);
+        };
         log('recognition-start-request');
         recognizer.setLanguage(recognitionLanguage);
         recognizer.start({
@@ -164,8 +190,13 @@ export function useVoice(
           onActivity: (event) => {
             if (!current()) return;
             log(event);
+            if (event === 'result-event') machine.updateDebug({ resultEventCount: ++resultEventCount });
             if (event === 'speech-start') speechStarted();
             if (event === 'speech-end' || event === 'audio-end') speechEnded();
+            if (desktopChrome && event === 'audio-end' && !audioEnded && phase === 'finalizing') {
+              audioEnded = true;
+              schedule('final-result-timeout', DESKTOP_FINAL_WINDOW);
+            }
           },
           onInterim: (text) => {
             if (!current()) return;
@@ -178,22 +209,38 @@ export function useVoice(
             onDiagnosticResult: (results: RecognitionAlternative[]) =>
               handleFinal(results[0]?.transcript ?? '', results.map(({ transcript }) => transcript)),
           } : { onFinal: handleFinal }),
-          onEnd: () => recover('recognition-ended'),
+          onEnd: () => {
+            if (!desktopChrome || phase === 'waiting') {
+              recover('recognition-ended');
+              return;
+            }
+            if (!current() || endPending) return;
+            endPending = true;
+            endAttempt?.('Browser ended');
+            endAttempt = undefined;
+            setState((prev) => ({ ...prev, micActive: false }));
+            log('browser-ended; waiting briefly for a late result');
+            clearTimeout(deadline);
+            retry = setTimeout(() => recover('browser-ended-without-final'), DESKTOP_END_GRACE);
+          },
           onError: (error) => {
             if (['no-speech', 'aborted', 'start-failed'].includes(error)) recover(error);
             else finish(error);
           },
-        });
+        }, desktopChrome ? { acceptLateResult: true } : undefined);
       };
 
       const recover = (reason: string) => {
         if (!current()) return;
+        clearTimeout(retry);
+        endAttempt?.(reason);
+        endAttempt = undefined;
         log(reason);
         if ((nameTurn || amountTurn) && phase !== 'waiting' && reason !== 'start-failed') {
           finish(nameTurn ? 'name-no-final' : 'amount-no-final');
           return;
         }
-        if (restarts >= MAX_RESTARTS) {
+        if (restarts >= (desktopChrome && phase !== 'waiting' ? 1 : MAX_RESTARTS)) {
           finish(reason === 'start-failed' ? reason : 'response-timeout');
           return;
         }
@@ -202,7 +249,8 @@ export function useVoice(
           phase = 'waiting';
           schedule('response-timeout', RESPONSE_WINDOW);
         }
-        log(`recognition-retry ${restarts}`);
+        machine.updateDebug({ retryReason: reason });
+        log(`recognition-retry ${restarts}: ${reason}`);
         setState((prev) => ({ ...prev, micActive: false, activating: true }));
         retry = setTimeout(start, 250);
       };

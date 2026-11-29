@@ -68,6 +68,12 @@ export interface DebugInfo {
   interimTranscript?: string;
   recognitionTurn?: number;
   recognitionLanguage?: string;
+  recognitionEnvironment?: string;
+  recognitionSettings?: string;
+  recognitionDurationMs?: number;
+  resultEventCount?: number;
+  terminationReason?: string;
+  retryReason?: string;
   startedState?: ConversationState;
   outcome?: string;
   history?: readonly Omit<DebugInfo, 'history'>[];
@@ -195,7 +201,7 @@ export class ConversationMachine {
     return savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard);
   }
 
-  handleTranscript(transcript: string, alternatives?: string[]): boolean {
+  handleTranscript(transcript: string, alternatives?: string[], raw = transcript): boolean {
     if (this.isBusy() || this.disposed) return false;
     if (this.restingState() === 'awaiting_name') {
       this.captureName(transcript, alternatives);
@@ -206,11 +212,11 @@ export class ConversationMachine {
       this.log('echo-rejected');
       return false;
     }
-    this.process(transcript, alternatives);
+    this.process(transcript, alternatives, raw);
     return true;
   }
 
-  private process(transcript: string, alternatives?: string[]): void {
+  private process(transcript: string, alternatives?: string[], raw = transcript): void {
     const previous = this.restingState();
     const parsed = parseCommand(transcript);
     const alternativesParsed = (alternatives ?? []).map(parseCommand);
@@ -250,7 +256,7 @@ export class ConversationMachine {
     const needsRepeat = !!(primary.transaction?.amountAmbiguous || primary.correctionAmbiguous || amountConflict);
     const explicitConfirm = EXPLICIT_CONFIRMATION.test(normalize(transcript).replace(/[।.!]+$/u, ''));
     this.updateDebug({
-      rawTranscript: transcript, alternatives, normalizedText: normalizeAmountText(transcript),
+      rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(transcript),
       alternativeAmounts: alternativesParsed.map((alt) => {
         if (alt.transaction?.amountAmbiguous || alt.correctionAmbiguous) return 'amount unclear';
         const amount = alt.transaction?.amount ?? alt.correctedAmount;
