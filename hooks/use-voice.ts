@@ -14,6 +14,8 @@ import type { AppSettings } from '@/lib/types';
 
 const RESPONSE_WINDOW = 12000;
 const START_TIMEOUT = 30000;
+const FINAL_RESULT_WINDOW = 8000;
+const CAPTURE_WATCHDOG = 45000;
 const MAX_RESTARTS = 4;
 
 export interface VoiceState {
@@ -91,56 +93,85 @@ export function useVoice(
     function listen(afterSpeech = false) {
       stopInput();
       const session = turn;
-      machine.updateDebug({ recognitionError: undefined });
+      const recognitionLanguage = language();
+      machine.updateDebug({
+        rawTranscript: '', interimTranscript: undefined, alternatives: undefined,
+        normalizedText: undefined, intent: undefined, parsedAmount: null,
+        detectedPartyName: undefined, recognitionError: undefined,
+        recognitionLanguage, recognitionTurn: session,
+      });
+      log(`listen-turn ${session} (${recognitionLanguage}, ${machine.getState()})`);
       let restarts = 0;
       let ready = false;
+      let phase: 'waiting' | 'speaking' | 'finalizing' = 'waiting';
       windowOpen = true;
       setState((prev) => ({ ...prev, activating: true, timedOut: false, error: null, transcript: '' }));
       const current = () => mounted && session === turn;
       const finish = (reason: string) => {
         if (!current()) return;
         stopInput();
-        if (reason === 'response-timeout') {
-          log(reason);
-          if (machine.nameCaptureFailed()) return;
-        }
+        const timedOut = ['response-timeout', 'final-result-timeout', 'capture-watchdog'].includes(reason);
+        log(reason, timedOut ? undefined : reason);
+        if (timedOut && machine.nameCaptureFailed()) return;
         handsFree = false;
         const error = reason === 'not-allowed' || reason === 'service-not-allowed'
-          ? 'mic-denied' : reason === 'response-timeout' ? null : reason;
-        if (reason !== 'response-timeout') log(reason, error ?? undefined);
-        setState((prev) => ({ ...prev, error, timedOut: reason === 'response-timeout' }));
+          ? 'mic-denied' : timedOut ? null : reason;
+        setState((prev) => ({ ...prev, error, timedOut }));
       };
       if (!afterSpeech && typeof navigator !== 'undefined' && navigator.permissions?.query) {
         navigator.permissions.query({ name: 'microphone' as PermissionName }).then(
-          (permission) => { if (mounted) log('microphone-permission: ' + permission.state); },
-          () => { if (mounted) log('microphone-permission: unavailable'); },
+          (permission) => { if (current()) log('microphone-permission: ' + permission.state); },
+          () => { if (current()) log('microphone-permission: unavailable'); },
         );
       }
-      deadline = setTimeout(() => finish(afterSpeech ? 'response-timeout' : 'start-timeout'),
-        afterSpeech ? RESPONSE_WINDOW : START_TIMEOUT);
+      const schedule = (reason: string, duration: number) => {
+        clearTimeout(deadline);
+        deadline = setTimeout(() => finish(reason), duration);
+      };
+      schedule('start-timeout', START_TIMEOUT);
+
+      const speechStarted = () => {
+        if (phase === 'speaking') return;
+        phase = 'speaking';
+        schedule('capture-watchdog', CAPTURE_WATCHDOG);
+      };
+
+      const speechEnded = () => {
+        if (phase !== 'speaking') return;
+        phase = 'finalizing';
+        schedule('final-result-timeout', FINAL_RESULT_WINDOW);
+      };
 
       const start = () => {
         if (!current()) return;
         log('recognition-start-request');
-        recognizer.setLanguage(language());
+        recognizer.setLanguage(recognitionLanguage);
         recognizer.start({
           onStart: () => {
             if (!current()) return;
-            if (!ready && !afterSpeech) {
-              clearTimeout(deadline);
-              deadline = setTimeout(() => finish('response-timeout'), RESPONSE_WINDOW);
-            }
+            if (!ready && phase === 'waiting') schedule('response-timeout', RESPONSE_WINDOW);
             ready = true;
             log('recognition-started');
             setState((prev) => ({ ...prev, micActive: true, activating: false }));
           },
-          onActivity: log,
+          onActivity: (event) => {
+            if (!current()) return;
+            log(event);
+            if (event === 'speech-start') speechStarted();
+            if (event === 'speech-end' || event === 'audio-end') speechEnded();
+          },
           onInterim: (text) => {
-            if (current()) setState((prev) => ({ ...prev, transcript: text }));
+            if (!current()) return;
+            // Some browsers send interim text without a speech-start event.
+            if (phase === 'waiting') speechStarted();
+            machine.updateDebug({ interimTranscript: text });
+            setState((prev) => ({ ...prev, transcript: text }));
           },
           onFinal: (text, alternatives) => {
             if (!current() || !ready) return;
             stopInput();
+            machine.updateDebug({ rawTranscript: text, alternatives, interimTranscript: undefined });
+            log('final-result');
             setState((prev) => ({ ...prev, transcript: text }));
             if (!machine.handleTranscript(text, alternatives) && handsFree) listen(true);
           },
@@ -160,6 +191,11 @@ export function useVoice(
           return;
         }
         restarts++;
+        if (phase !== 'waiting') {
+          phase = 'waiting';
+          schedule('response-timeout', RESPONSE_WINDOW);
+        }
+        machine.updateDebug({ interimTranscript: undefined });
         log(`recognition-retry ${restarts}`);
         setState((prev) => ({ ...prev, micActive: false, activating: true }));
         retry = setTimeout(start, 250);

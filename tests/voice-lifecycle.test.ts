@@ -16,6 +16,10 @@ test('one tap requests recognition, retries within the spoken reply window, and 
   let permissionChecks = 0;
 
   class MockRecognition {
+    lang?: string;
+    maxAlternatives?: number;
+    onspeechstart?: () => void;
+    onspeechend?: () => void;
     onstart?: () => void;
     onend?: () => void;
     onerror?: (event: { error: string }) => void;
@@ -23,10 +27,10 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     constructor() { recognitions.push(this); }
     start() {}
     abort() { this.onend?.(); }
-    final(transcript: string) {
+    result(isFinal: boolean, ...transcripts: string[]) {
       this.onresult?.({
         resultIndex: 0,
-        results: [Object.assign([{ transcript }], { isFinal: true })],
+        results: [Object.assign(transcripts.map((transcript) => ({ transcript })), { isFinal })],
       });
     }
   }
@@ -80,7 +84,7 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     const first = recognitions[0];
     act(() => first.onstart?.());
     assert.equal(voice.state.micActive, true);
-    act(() => first.final('Aaj paanch hazaar udhaar diye'));
+    act(() => first.result(true, 'Aaj paanch hazaar udhaar diye'));
     assert.equal(voice.state.micActive, false);
     assert.equal(voice.state.pendingTransaction?.amount, 5000);
     act(() => context.mock.timers.tick(50));
@@ -88,12 +92,18 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     act(() => context.mock.timers.tick(5000));
     assert.equal(recognitions.length, 1, 'the mic stays closed during synthesis');
     act(() => {
-      first.final('haan');
+      first.result(true, 'haan');
       spoken[0].onend?.();
       context.mock.timers.tick(250);
     });
     assert.equal(recognitions.length, 2);
     const second = recognitions[1];
+    assert.equal(second.lang, 'hi-IN');
+    assert.equal(second.maxAlternatives, 5);
+    assert.equal(voice.state.debug?.recognitionLanguage, 'hi-IN');
+    assert.equal(voice.state.debug?.rawTranscript, '', 'previous transaction text clears on the name turn');
+    assert.equal(voice.state.debug?.intent, undefined);
+    assert.equal(voice.state.debug?.state, 'awaiting_name');
     act(() => {
       second.onstart?.();
       context.mock.timers.tick(4000);
@@ -103,10 +113,27 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     assert.equal(recognitions.length, 3);
     act(() => {
       recognitions[2].onstart?.();
+      context.mock.timers.tick(6000);
+      recognitions[2].onspeechstart?.();
+      recognitions[2].result(false, 'Ramesh');
+    });
+    assert.equal(voice.state.debug?.interimTranscript, 'Ramesh');
+    act(() => context.mock.timers.tick(3000));
+    assert.equal(voice.state.micActive, true, 'original reply deadline cannot stop active speech');
+    assert.equal(voice.state.state, 'awaiting_name');
+    act(() => {
+      recognitions[2].onspeechend?.();
       context.mock.timers.tick(5000);
-      recognitions[2].final('Ramesh ke naam par');
+    });
+    assert.equal(voice.state.micActive, true, 'recognizer waits for delayed final text');
+    const nameAlternatives = ['Ramesh ke naam par', 'Ramesh', 'ramesh', 'Ramesh ke naam pe', 'Ramesh.'];
+    act(() => {
+      recognitions[2].result(true, ...nameAlternatives);
       context.mock.timers.tick(50);
     });
+    assert.deepEqual(voice.state.debug?.alternatives, nameAlternatives);
+    assert.equal(voice.state.debug?.rawTranscript, nameAlternatives[0]);
+    assert.equal(voice.state.debug?.interimTranscript, undefined);
     assert.equal(voice.state.pendingTransaction?.partyName, 'Ramesh');
     act(() => {
       spoken[1].onend?.();

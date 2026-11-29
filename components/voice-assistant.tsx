@@ -97,8 +97,11 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
 
       {open && (
         <Card className="mt-2 p-3 bg-secondary/30 border-border/50 animate-fade-in">
+          <DebugRow label="Listening turn" value={debug?.recognitionTurn?.toString()} />
+          <DebugRow label="Language" value={debug?.recognitionLanguage} />
+          <DebugRow label="Interim" value={debug?.interimTranscript} />
           <DebugRow label="Raw transcript" value={debug?.rawTranscript} />
-          {debug?.alternatives && debug.alternatives.length > 1 && (
+          {debug?.alternatives && debug.alternatives.length > 0 && (
             <div className="py-0.5">
               <div className="text-xs text-muted-foreground w-28 shrink-0">Alternatives:</div>
               {debug.alternatives.map((alt, i) => (

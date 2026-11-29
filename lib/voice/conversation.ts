@@ -64,6 +64,9 @@ export interface ConversationEvent {
 /** Debug info surfaced to the UI for diagnostics */
 export interface DebugInfo {
   rawTranscript: string;
+  interimTranscript?: string;
+  recognitionTurn?: number;
+  recognitionLanguage?: string;
   alternatives?: string[];
   normalizedText?: string;
   intent?: string;
