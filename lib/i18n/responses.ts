@@ -116,6 +116,12 @@ export function success(type: TransactionType, amount: number, partyName?: strin
     udhaar_given: 'udhaar',
     udhaar_repaid: 'udhaar wapas',
   };
+  if (type === 'udhaar_given' && partyName) {
+    return {
+      text: `Ho gaya, Mitra! ${partyName} ke naam par ${amount} rupaye ki udhaar entry save ho gayi.`,
+      speech: `हो गया, मित्र! ${partyName} के नाम पर ${speakHindiAmount(amount)} रुपये की उधार एंट्री सेव हो गई।`,
+    };
+  }
   const partyStr = partyName ? ` (${partyName})` : '';
   const partySpeech = partyName ? ` ${partyName} की` : '';
   return {

@@ -14,6 +14,7 @@ export type ParseIntent =
   | 'correct'
   | 'query'
   | 'repeat_amount'
+  | 'unsupported_credit'
   | 'clarify_type'
   | 'unknown';
 
@@ -225,20 +226,45 @@ export function parseCommand(text: string): ParseResult {
   // treats it as a noun, not a command such as “500 रुपये उधर भेजो”.
   const contextual = /(?:^| )(?:(?:रुपये|रुपए|rupees?|rupaye) +(?:के|का|की|ka|ki) +उधर(?=$|[ ।.!?])|(?:रुपये|रुपए|rupees?|rupaye) +उधर[।.!? ]*$)/u.test(normalized);
   const credit = canonical || contextual;
-  const given = credit && (containsAny(normalized, [
-    'diya', 'diye', 'दिया', 'दिए', 'दिये', 'दिली', 'दिले', 'given',
-  ]) || containsAny(normalized, ['udhaar de', 'udhar de', 'उधार दे']));
-  const repaid = credit && containsAny(normalized, [
-    'wapas', 'wapis', 'vapas', 'chukta', 'वापस', 'वापिस', 'चुकता', 'चुकाया', 'परत', 'repaid', 'paid back',
+  const incoming = containsAny(normalized, [
+    'wapas mila', 'wapas mile', 'wapas mili', 'wapis mila', 'wapis mile', 'vapas mila',
+    'wapas aaya', 'wapas aaye', 'wapas aayi', 'वापस मिला', 'वापस मिले', 'वापस मिली',
+    'वापस आया', 'वापस आए', 'वापस आये', 'वापिस मिला', 'वापिस मिले', 'परत मिळाली', 'परत मिळाले',
+    'repaid', 'paid back', 'ki wapsi', 'ki wapasi', 'की वापसी', 'udhaar wapsi', 'udhar wapsi',
   ]);
+  const settlement = containsAny(normalized, [
+    'wapas', 'wapis', 'vapas', 'वापस', 'वापिस', 'परत', 'wapsi', 'वापसी',
+    'chukaya', 'chukta', 'चुकाया', 'चुकता', 'jama', 'जमा',
+  ]);
+  const borrowing = credit && containsAny(normalized, [
+    'liya', 'udhaar liye', 'udhar liye', 'lena', 'लेना', 'लिया', 'उधार लिए', 'घेतले', 'घेतली', 'borrow', 'borrowed', 'udhaar mila', 'udhar mila', 'उधार मिला', 'उधारी मिळाली',
+  ]);
+  const ownRepayment = settlement && containsAny(normalized, ['maine', 'humne', 'मैंने', 'हमने']);
+  const otherType = detectTransactionType(normalized);
+  if (borrowing || (settlement && ownRepayment)) return { intent: 'unsupported_credit', raw };
+  const newCredit = containsAny(normalized, [
+    'naya udhaar', 'naya udhar', 'nayi udhari', 'नया उधार', 'नई उधारी',
+  ]);
+  const customerSettled = settlement && containsAny(normalized, ['ne', 'ने']) && containsAny(normalized, [
+    'kiya', 'किया', 'diya', 'diye', 'दिया', 'दिए', 'दिये', 'chukaya', 'चुकाया',
+  ]);
+  const differentCategory = otherType === 'purchase' || otherType === 'sale' || otherType === 'expense' || otherType === 'supplier_payment';
+  const conflict = containsAny(normalized, ['ya', 'या', 'or', 'nahi', 'nahin', 'नहीं', 'नही', 'not'])
+    || (newCredit && (incoming || settlement))
+    || (incoming && containsAny(normalized, ['udhaar diya', 'udhaar diye', 'उधार दिया', 'उधार दिए']))
+    || differentCategory;
   const financeDetails = {
     amount: !amountDetail?.ambiguous ? amount ?? undefined : undefined,
     partyName: extractPartyName(normalized), paymentMethod: detectPaymentMethod(normalized),
   };
-  if (credit && !given && !repaid) {
-    return { intent: 'clarify_type', creditDirectionUnclear: true, ...financeDetails, raw };
+  if (credit && (conflict || (settlement && !incoming && !customerSettled))) {
+    return { intent: 'clarify_type', creditDirectionUnclear: !differentCategory, ...financeDetails, raw };
   }
-  const txType = repaid ? 'udhaar_repaid' : given ? 'udhaar_given' : detectTransactionType(normalized);
+  const moneyReturned = incoming && containsAny(normalized, ['paise', 'paisa', 'money', 'पैसे', 'पैसा']);
+  const repayment = incoming || customerSettled;
+  const supportedOtherType = otherType === 'udhaar_repaid' && !repayment ? null : otherType;
+  const txType = credit ? (repayment ? 'udhaar_repaid' : 'udhaar_given')
+    : moneyReturned ? 'udhaar_repaid' : supportedOtherType;
 
   // 2. RECORD: If a transaction type is detected, this is a recording command
   if (txType) {

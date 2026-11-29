@@ -165,7 +165,7 @@ const NAME_CANCEL = /^(?:cancel(?: karo)?|no|nahi|nahin|कैंसल(?: क�
 function udhaarDirectionReply(text: string): 'udhaar_given' | 'udhaar_repaid' | undefined {
   const reply = normalize(text).replace(/[।.!?]+$/u, '');
   if (/^(?:(?:naya|nayaa|nayi|नया|नई|नवीन) (?:udhaar|udhar|udhari|उधार|उधारी|khata|खाता)|(?:(?:udhaar|udhar|उधार|उधारी) )?(?:diya|diye|दिया|दिए|दिये|दिली)|given)(?: (?:hai|है|आहे))?$/u.test(reply)) return 'udhaar_given';
-  if (/^(?:(?:(?:purana|पुराना) )?(?:(?:udhaar|udhar|उधार|उधारी|paise|पैसे) (?:(?:ki|की) )?)?(?:wapsi|wapasi|vapsi|वापसी|chukaya|चुकाया|(?:wapas|wapis|vapas|वापस|वापिस|परत) (?:mila|mile|mili|मिला|मिले|मिली|मिळाली))|repaid)(?: (?:hai|है|आहे))?$/u.test(reply)) return 'udhaar_repaid';
+  if (/^(?:(?:(?:purana|पुराना) )?(?:(?:udhaar|udhar|उधार|उधारी|paise|पैसे) (?:(?:ki|की) )?)?(?:wapsi|wapasi|vapsi|वापसी|(?:wapas|wapis|vapas|वापस|वापिस|परत) (?:mila|mile|mili|मिला|मिले|मिली|मिळाली))|repaid)(?: (?:hai|है|आहे))?$/u.test(reply)) return 'udhaar_repaid';
 }
 
 function clarifiedUdhaarType(result: ParseResult) {
@@ -176,7 +176,9 @@ function clarifiedUdhaarType(result: ParseResult) {
   const newCredit = /(?:^| )(?:naya|nayi|नया|नई) (?:udhaa?r|udhari|उधार|उधारी|khata|खाता)(?=$|[ .,।!?])/u.test(reply);
   const repayment = /(?:^| )(?:wapsi|wapas|wapis|chukaya|वापसी|वापस|वापिस|चुकाया)(?=$|[ .,।!?])/u.test(reply);
   const type = result.transaction?.type;
-  return !ambiguous && !(newCredit && repayment) && (type === 'udhaar_given' || type === 'udhaar_repaid') ? type : undefined;
+  const explicitGiven = /(?:^| )(?:diya|diye|दिया|दिए|दिये|दिली|दिले|given)(?=$|[ .,।!?])/u.test(reply);
+  return !ambiguous && !(newCredit && repayment) && (type === 'udhaar_repaid' || (type === 'udhaar_given' && explicitGiven))
+    ? type : undefined;
 }
 
 const AMOUNT_REJECTION = /^(?:nahi|nahin|no|नहीं|नही|galat hai|गलत है|itna nahi|इतना नहीं)$/u;
@@ -523,7 +525,7 @@ export class ConversationMachine {
     const type = draft.creditDirectionUnclear ? clarifiedUdhaarType(primary) : transaction?.type;
     const conflict = alternatives.some((alt) => {
       const alternativeType = draft.creditDirectionUnclear
-        ? clarifiedUdhaarType(alt) ?? alt.transaction?.type : alt.transaction?.type;
+        ? clarifiedUdhaarType(alt) : alt.transaction?.type;
       return alternativeType && alternativeType !== type;
     });
     if (!type || conflict) {
