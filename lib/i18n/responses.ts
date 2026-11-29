@@ -53,8 +53,8 @@ export function confirmTransaction(type: TransactionType, amount: number, partyN
   // Udhaar-specific confirmation mentions customer name prominently
   if (type === 'udhaar_given' && partyName) {
     return {
-      text: `${partyName} par ${amount} rupaye ka udhaar. Save kar doon?`,
-      speech: `${partyName} पर ${speakHindiAmount(amount)} रुपये का उधार। सेव कर दूँ?`,
+      text: `Mitra, ${partyName} ke naam par ${amount} rupaye udhaar diye. Save kar doon?`,
+      speech: `मित्र, ${partyName} के नाम पर ${speakHindiAmount(amount)} रुपये उधार दिए। सेव कर दूँ?`,
     };
   }
   if (type === 'udhaar_repaid' && partyName) {
