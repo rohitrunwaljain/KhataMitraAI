@@ -12,6 +12,8 @@ import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker, isSpeechSynthesisSupported, type VoiceInfo } from '@/lib/voice/speechSynthesis';
+import { getPartyNames } from '@/lib/calculations';
+import { CustomerNameTest } from '@/components/customer-name-test';
 import { Logo } from '@/components/logo';
 
 export default function ProfilePage() {
@@ -20,6 +22,7 @@ export default function ProfilePage() {
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [nameTestActive, setNameTestActive] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<VoiceInfo[]>([]);
 
   useEffect(() => {
@@ -234,7 +237,7 @@ export default function ProfilePage() {
                   variant="outline"
                   size="sm"
                   onClick={handleTestVoice}
-                  disabled={!ttsSupported || testStatus === 'playing'}
+                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive}
                   className="w-full"
                 >
                   {testStatus === 'playing' ? (
@@ -249,6 +252,12 @@ export default function ProfilePage() {
               </div>
             </div>
           </Card>
+
+          <CustomerNameTest
+            knownNames={getPartyNames(transactions)}
+            voicePlaying={testStatus === 'playing'}
+            onActiveChange={setNameTestActive}
+          />
 
           {/* Data Management */}
           <Card className="p-5 mb-4">

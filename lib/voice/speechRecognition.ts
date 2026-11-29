@@ -26,6 +26,8 @@ interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
+  processLocally?: boolean;
+  phrases?: SpeechRecognitionPhraseLike[];
   start(): void;
   stop(): void;
   abort(): void;
@@ -39,7 +41,62 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+interface SpeechRecognitionPhraseLike {
+  phrase: string;
+  boost: number;
+}
+
+type LanguagePackStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable';
+
+type SpeechRecognitionConstructor = {
+  new (): SpeechRecognitionLike;
+  available?: (options: { langs: string[]; processLocally: boolean }) => Promise<LanguagePackStatus>;
+  install?: (options: { langs: string[]; processLocally: boolean }) => Promise<boolean>;
+};
+
+function getPhraseConstructor() {
+  return typeof window === 'undefined' ? undefined : (window as unknown as {
+    SpeechRecognitionPhrase?: new (phrase: string, boost: number) => SpeechRecognitionPhraseLike;
+  }).SpeechRecognitionPhrase;
+}
+
+export function supportsRecognitionPhrases(): boolean {
+  const Ctor = getSpeechRecognitionConstructor();
+  if (!Ctor || !getPhraseConstructor()) return false;
+  try {
+    return 'phrases' in new Ctor();
+  } catch {
+    return false;
+  }
+}
+
+export async function getLocalLanguageStatus(lang: string): Promise<LanguagePackStatus> {
+  const Ctor = getSpeechRecognitionConstructor();
+  try {
+    return await Ctor?.available?.({ langs: [lang], processLocally: true }) ?? 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function installLocalLanguage(lang: string): Promise<boolean> {
+  const Ctor = getSpeechRecognitionConstructor();
+  try {
+    return await Ctor?.install?.({ langs: [lang], processLocally: true }) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export interface RecognitionAlternative {
+  transcript: string;
+  confidence?: number;
+}
+
+interface RecognitionOptions {
+  local?: boolean;
+  phrases?: readonly string[];
+}
 
 function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -57,6 +114,7 @@ export function isSpeechRecognitionSupported(): boolean {
 export interface RecognitionCallbacks {
   onActivity?: (event: string) => void;
   onInterim?: (text: string) => void;
+  onDiagnosticResult?: (alternatives: RecognitionAlternative[]) => void;
   onFinal?: (text: string, alternatives?: string[]) => void;
   onStart?: () => void;
   onEnd?: () => void;
@@ -75,7 +133,7 @@ export class VoiceRecognizer {
     return isSpeechRecognitionSupported();
   }
 
-  start(callbacks: RecognitionCallbacks): void {
+  start(callbacks: RecognitionCallbacks, options: RecognitionOptions = {}): void {
     this.abort();
     const Ctor = getSpeechRecognitionConstructor();
     if (!Ctor) {
@@ -90,6 +148,23 @@ export class VoiceRecognizer {
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 5;
+      if (options.local) {
+        if (!('processLocally' in recognition)) {
+          this.abort();
+          callbacks.onError?.('local-not-supported');
+          return;
+        }
+        recognition.processLocally = true;
+      }
+      if (options.phrases?.length) {
+        const Phrase = getPhraseConstructor();
+        if (!options.local || !Phrase || !('phrases' in recognition)) {
+          this.abort();
+          callbacks.onError?.('phrases-not-supported');
+          return;
+        }
+        recognition.phrases = options.phrases.map((text) => new Phrase(text, 2));
+      }
 
       const current = () => this.recognition === recognition;
       recognition.onstart = () => {
@@ -112,14 +187,20 @@ export class VoiceRecognizer {
         const result = event.results[event.resultIndex];
         if (!result?.[0]) return;
         const primary = result[0].transcript.trim();
-        if (!primary) return;
+        if (!primary && !callbacks.onDiagnosticResult) return;
         if (!result.isFinal) {
           callbacks.onInterim?.(primary);
           return;
         }
-        const alternatives = Array.from(result, (entry) => entry.transcript.trim());
         this.abort();
-        callbacks.onFinal?.(primary, alternatives);
+        if (callbacks.onDiagnosticResult) {
+          callbacks.onDiagnosticResult(Array.from(result, ({ transcript, confidence }) => ({
+            transcript, confidence: Number.isFinite(confidence) ? confidence : undefined,
+          })));
+        }
+        if (callbacks.onFinal) {
+          callbacks.onFinal(primary, Array.from(result, (entry) => entry.transcript.trim()));
+        }
       };
       recognition.onerror = (event) => {
         if (!current()) return;
