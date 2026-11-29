@@ -7,12 +7,14 @@ import { extractAmount } from '../lib/parser/numbers';
 import { calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '../lib/calculations';
 import type { Transaction } from '../lib/types';
 
-function conversation(save?: (entry: PendingTransaction) => Promise<string>) {
+function conversation(save?: (entry: PendingTransaction) => Promise<string>, knownNames: string[] = []) {
   const saved: PendingTransaction[] = [];
   let spoken = '';
+  let nameOptions: readonly string[] = [];
   let resumeCount = 0;
   let finishSpeech: () => void = () => assert.fail('No active speech');
   const machine = new ConversationMachine({
+    getKnownNames: () => knownNames,
     onSpeak(text, done) { spoken = text; finishSpeech = done; },
     async onSave(entry) {
       const id = save ? await save(entry) : 'entry-1';
@@ -22,8 +24,9 @@ function conversation(save?: (entry: PendingTransaction) => Promise<string>) {
     async onQuery() { return { text: 'summary', speech: 'summary' }; },
     onResumeListening() { resumeCount++; },
   });
+  machine.subscribe((event) => { nameOptions = event.nameOptions ?? nameOptions; });
   return {
-    machine, saved, spoken: () => spoken, resumes: () => resumeCount,
+    machine, saved, nameOptions: () => nameOptions, spoken: () => spoken, resumes: () => resumeCount,
     finish: () => finishSpeech(),
   };
 }
@@ -171,4 +174,54 @@ test('recognizer isolates stale events and permission errors from the next brows
   } finally {
     Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+test('name replies accept standalone, full, and mixed-script Indian names', () => {
+  for (const [reply, expected] of [
+    ['Ramesh', 'Ramesh'], ['Ramesh ke naam par', 'Ramesh'],
+    ['Ramesh Kumar', 'Ramesh Kumar'], ['रमेश कुमार के नाम पर।', 'रमेश कुमार'],
+    ['Ramesh के naam पे', 'Ramesh'],
+  ]) {
+    const { machine, finish } = conversation();
+    machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+    finish();
+    machine.handleTranscript(reply, [reply, reply.toLowerCase()]);
+    assert.equal(machine.getPending()?.partyName, expected);
+  }
+});
+
+test('conflicting names remain suggestions and the second miss offers manual entry', () => {
+  const { machine, finish, resumes, nameOptions, saved } = conversation(undefined, ['Ramesh']);
+  machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+  finish();
+  machine.handleTranscript('Hello', ['Hello', 'Suresh', 'Ramesh']);
+  finish();
+  assert.deepEqual(nameOptions(), ['Ramesh', 'Suresh']);
+  assert.equal(machine.getPending()?.partyName, undefined);
+  assert.equal(resumes(), 2);
+  machine.handleTranscript('Suresh', ['Suresh', 'Ramesh']);
+  finish();
+  assert.equal(resumes(), 2);
+  assert.equal(machine.getState(), 'awaiting_name');
+  assert.equal(machine.getPending()?.amount, 5000);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
+  assert.equal(machine.manualCorrectName('Ramesh'), true);
+  finish();
+  assert.deepEqual(nameOptions(), []);
+  assert.equal(machine.getPending()?.partyName, 'Ramesh');
+});
+
+test('two name timeouts preserve the draft and stop automatic retries', () => {
+  const { machine, finish, resumes } = conversation();
+  machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+  finish();
+  assert.equal(machine.nameCaptureFailed(), true);
+  finish();
+  assert.equal(machine.nameCaptureFailed(), true);
+  finish();
+  assert.equal(resumes(), 2);
+  assert.equal(machine.getPending()?.amount, 5000);
+  machine.handleTextInput('रमेश कुमार');
+  assert.equal(machine.getPending()?.partyName, 'रमेश कुमार');
 });

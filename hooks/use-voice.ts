@@ -28,6 +28,7 @@ export interface VoiceState {
   micActive: boolean;
   activating: boolean;
   timedOut: boolean;
+  nameOptions: readonly string[];
 }
 
 export interface VoiceActions {
@@ -44,19 +45,20 @@ export interface VoiceActions {
 const initialState: VoiceState = {
   state: 'idle', transcript: '', responseText: '', pendingTransaction: null,
   supported: false, ttsSupported: false, error: null, debug: null,
-  micActive: false, activating: false, timedOut: false,
+  micActive: false, activating: false, timedOut: false, nameOptions: [],
 };
 
 export function useVoice(
   settings: AppSettings,
   onSave: ConversationConfig['onSave'],
   onQuery: ConversationConfig['onQuery'],
+  knownNames?: readonly string[],
 ): { state: VoiceState; actions: VoiceActions } {
   const [state, setState] = useState(initialState);
-  const latest = useRef({ settings, onSave, onQuery });
+  const latest = useRef({ settings, onSave, onQuery, knownNames });
   useEffect(() => {
-    latest.current = { settings, onSave, onQuery };
-  }, [settings, onSave, onQuery]);
+    latest.current = { settings, onSave, onQuery, knownNames };
+  }, [settings, onSave, onQuery, knownNames]);
 
   const actionsRef = useRef<VoiceActions>({
     toggleMic() {}, manualConfirm() {}, manualCancel() {},
@@ -98,10 +100,14 @@ export function useVoice(
       const finish = (reason: string) => {
         if (!current()) return;
         stopInput();
+        if (reason === 'response-timeout') {
+          log(reason);
+          if (machine.nameCaptureFailed()) return;
+        }
         handsFree = false;
         const error = reason === 'not-allowed' || reason === 'service-not-allowed'
           ? 'mic-denied' : reason === 'response-timeout' ? null : reason;
-        log(reason, error ?? undefined);
+        if (reason !== 'response-timeout') log(reason, error ?? undefined);
         setState((prev) => ({ ...prev, error, timedOut: reason === 'response-timeout' }));
       };
       if (!afterSpeech && typeof navigator !== 'undefined' && navigator.permissions?.query) {
@@ -164,6 +170,7 @@ export function useVoice(
     }
 
     const machine = new ConversationMachine({
+      getKnownNames: () => latest.current.knownNames ?? [],
       onSave: (tx) => latest.current.onSave(tx),
       onQuery: (query) => latest.current.onQuery(query),
       onResumeListening: () => { if (mounted && handsFree) listen(true); },
@@ -196,6 +203,7 @@ export function useVoice(
         error: event.error ?? prev.error,
         timedOut: event.state === 'speaking' ? false : prev.timedOut,
         debug: event.debug ?? prev.debug,
+        nameOptions: event.nameOptions ?? prev.nameOptions,
       }));
     });
     setState({ ...initialState, supported: recognizer.isSupported(), ttsSupported: speaker.isSupported() });

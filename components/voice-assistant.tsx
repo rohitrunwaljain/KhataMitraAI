@@ -566,6 +566,16 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
         </div>
       )}
 
+      {isAwaitingName && state.nameOptions.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2" aria-label="Possible names from speech">
+          {state.nameOptions.map((name) => (
+            <Button key={name} variant="outline" size="sm" onClick={() => actions.manualCorrectName(name)}>
+              {name}
+            </Button>
+          ))}
+        </div>
+      )}
+
       {/* Text input fallback */}
       {showTextInput && (
         <TextInputFallback

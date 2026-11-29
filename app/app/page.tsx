@@ -12,7 +12,7 @@ import { TransactionList } from '@/components/transaction-list';
 import { SalesChart } from '@/components/sales-chart';
 import { ManualEntry } from '@/components/manual-entry';
 import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noOutstanding } from '@/lib/i18n/responses';
-import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar } from '@/lib/calculations';
+import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '@/lib/calculations';
 
 export default function AppPage() {
   const { transactions, loading, stats, saveTransaction } = useTransactions();
@@ -59,7 +59,8 @@ export default function AppPage() {
     [transactions],
   );
 
-  const { state, actions } = useVoice(settings, saveTransaction, getQueryResult);
+  const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
+  const { state, actions } = useVoice(settings, saveTransaction, getQueryResult, knownNames);
 
   return (
     <div className="min-h-screen gradient-mesh">

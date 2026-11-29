@@ -55,6 +55,7 @@ export interface ConversationEvent {
   responseSpeech?: string;
   pendingTransaction?: PendingTransaction | null;
   savedTransactionId?: string;
+  nameOptions?: readonly string[];
   error?: string;
   /** Debug info for the voice debug panel */
   debug?: DebugInfo;
@@ -86,6 +87,7 @@ export interface ConversationConfig {
    * responsible for actually starting the recognizer.
    */
   onResumeListening?: () => void;
+  getKnownNames?: () => readonly string[];
 }
 
 /**
@@ -105,14 +107,19 @@ const COMMAND_WORDS = new Set([
 ]);
 
 function extractStandaloneName(text: string): string | undefined {
-  const name = text.trim().replace(/[।,.?!]+$/u, '')
-    .replace(/\s+(?:ke naam par|(?:ko|ne|se)(?: udhaa?r (?:diya|diye))?|के नाम पर|को(?: उधार दि[यए]ा?)?|ने|से)$/iu, '');
+  const name = text.normalize('NFC').trim().replace(/\s+/gu, ' ').replace(/[।,.?!]+$/u, '')
+    .replace(/ (?:ke|के) (?:naam|नाम) (?:par|pe|पर|पे)(?: (?:likho|लिखो))?$/iu, '')
+    .replace(/ (?:ko|ne|se|को|ने|से)(?: (?:udhaa?r|उधार) (?:diya|diye|दिया|दिए))?$/iu, '');
   const words = name.split(/\s+/);
   if (words.length > 4 || words.some((word) =>
     !/^\p{L}[\p{L}\p{M}'’-]*$/u.test(word) || COMMAND_WORDS.has(word.toLowerCase())
       || /^(?:हाँ|हां|नहीं|नही|सेव|ठीक|मित्र|रुपये)$/u.test(word))) return undefined;
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
+
+// Short acknowledgements and fragments from the name prompt are not names.
+const NON_NAME_REPLY = /^(?:hello|nothing|no idea|i don't know|i do not know|samajh nahi aaya|pata nahi|naam|name|kis ke naam|namaste|समझ नहीं आया|पता नहीं|किसके नाम|नाम|नमस्ते)$/iu;
+const NAME_CANCEL = /^(?:cancel(?: karo)?|no|nahi|nahin|कैंसल(?: करो)?|नहीं|नही)[।,.!?]*$/iu;
 
 const EXPLICIT_CONFIRMATION = /^(?:(?:haan|han|yes|हाँ|हां)(?:[ ,]+(?:save|सेव)(?: (?:kar do|karo|कर दो|करो))?)?|(?:save|सेव) (?:kar do|karo|it|कर दो|करो)|confirm(?: karo)?|कन्फर्म)$/iu;
 
@@ -121,6 +128,8 @@ export class ConversationMachine {
   private pending: PendingTransaction | null = null;
   private listeners: Set<ConversationListener> = new Set();
   private unclearCount = 0;
+  private nameAttempts = 0;
+  private nameOptions: string[] = [];
   private lastSpokenText = '';
   private echoGuardUntil = 0;
   private speechSequence = 0;
@@ -148,7 +157,7 @@ export class ConversationMachine {
     if (this.disposed) return;
     this.state = state;
     if (this.lastDebug) this.lastDebug = { ...this.lastDebug, state };
-    this.emit({ state, debug: this.lastDebug ?? undefined, ...partial });
+    this.emit({ state, nameOptions: this.nameOptions, debug: this.lastDebug ?? undefined, ...partial });
   }
 
   private emit(event: ConversationEvent): void {
@@ -178,6 +187,10 @@ export class ConversationMachine {
 
   handleTranscript(transcript: string, alternatives?: string[]): boolean {
     if (this.isBusy() || this.disposed) return false;
+    if (this.restingState() === 'awaiting_name') {
+      this.captureName(transcript, alternatives);
+      return true;
+    }
     if (this.isEcho(transcript)) {
       this.log('echo-rejected');
       return false;
@@ -210,16 +223,6 @@ export class ConversationMachine {
       this.manualConfirm();
       return;
     }
-    if (previous === 'awaiting_name') {
-      const name = extractStandaloneName(transcript);
-      if (name && (primary.intent === 'unknown' || primary.intent === 'record')) {
-        this.applyName(name);
-      } else {
-        this.retry(missingPartyName(this.pending!.type));
-      }
-      return;
-    }
-
     this.setState('processing', { transcript });
     switch (primary.intent) {
       case 'record':
@@ -241,7 +244,65 @@ export class ConversationMachine {
     }
   }
 
+  private captureName(transcript: string, alternatives: readonly string[] = []): void {
+    this.updateDebug({
+      rawTranscript: transcript, alternatives: [...alternatives], normalizedText: normalize(transcript),
+      intent: 'awaiting_name', detectedPartyName: undefined,
+    });
+    if (NAME_CANCEL.test(normalize(transcript))) {
+      this.manualCancel();
+      return;
+    }
+
+    const candidate = (text: string) => {
+      if (this.isEcho(text) || NON_NAME_REPLY.test(normalize(text).replace(/[।,.!?]+$/u, ''))) return undefined;
+      const name = extractStandaloneName(text);
+      if (!name || NON_NAME_REPLY.test(name) || parseCommand(name).intent !== 'unknown') return undefined;
+      return name;
+    };
+    const primary = candidate(transcript);
+    const options = new Map<string, string>();
+    for (const text of [transcript, ...alternatives]) {
+      const name = candidate(text);
+      if (name) options.set(normalize(name), name);
+    }
+    if (primary && options.size === 1) {
+      this.applyName(primary);
+      return;
+    }
+
+    // The ledger can prioritize exact matches already present in the browser's
+    // alternatives. A match never adds or selects a name on the user's behalf.
+    if (options.size) {
+      const known = new Set((this.config.getKnownNames?.() ?? []).map(normalize));
+      this.nameOptions = [...options].sort(([a], [b]) => Number(known.has(b)) - Number(known.has(a)))
+        .map(([, name]) => name);
+    }
+    this.nameCaptureFailed();
+  }
+
+  nameCaptureFailed(): boolean {
+    if (this.isBusy() || this.restingState() !== 'awaiting_name') return false;
+    this.nameAttempts++;
+    const manual = this.nameAttempts >= 2;
+    const response = manual ? {
+      text: this.nameOptions.length ? 'Naam type karein ya neeche se chunein.' : 'Customer ka naam type karein.',
+      speech: 'मित्र, ग्राहक का नाम टाइप करें।',
+    } : this.nameOptions.length ? {
+      text: 'Naam chunein ya phir se boliye.',
+      speech: 'मित्र, नाम चुनें या फिर से बोलिए।',
+    } : missingPartyName(this.pending!.type);
+    this.speak(response, 'awaiting_name', !manual);
+    return true;
+  }
+
+  private clearNameCapture(): void {
+    this.nameAttempts = 0;
+    this.nameOptions = [];
+  }
+
   private handleRecordIntent(tx: ParsedTransaction): void {
+    this.clearNameCapture();
     this.unclearCount = 0;
     this.needsAmount = tx.amount === 0 || !!tx.amountAmbiguous;
     this.pending = {
@@ -290,6 +351,7 @@ export class ConversationMachine {
     this.pending = null;
     this.needsAmount = false;
     this.unclearCount = 0;
+    this.clearNameCapture();
     this.speak(cancelled(), 'idle');
   }
 
@@ -308,6 +370,7 @@ export class ConversationMachine {
   }
 
   private applyName(name: string): void {
+    this.clearNameCapture();
     this.pending = { ...this.pending!, partyName: name };
     this.updateDebug({ detectedPartyName: name });
     this.unclearCount = 0;
@@ -357,7 +420,13 @@ export class ConversationMachine {
   }
 
   handleTextInput(text: string): void {
-    if (text.trim() && !this.isBusy() && !this.disposed) this.process(text);
+    if (!text.trim() || this.isBusy() || this.disposed) return;
+    if (this.restingState() === 'awaiting_name') {
+      if (NAME_CANCEL.test(normalize(text))) this.manualCancel();
+      else if (!this.manualCorrectName(text)) this.nameCaptureFailed();
+      return;
+    }
+    this.process(text);
   }
 
   updateDebug(partial: Partial<DebugInfo>): void {
@@ -378,6 +447,7 @@ export class ConversationMachine {
     this.needsAmount = false;
     this.unclearCount = 0;
     this.lastDebug = null;
+    this.clearNameCapture();
     this.setState('idle', { pendingTransaction: null });
   }
 
