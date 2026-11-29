@@ -28,7 +28,7 @@ jobs:
       - name: Verify the app and key-free provider status
         run: |
           base_url=http://localhost:3000
-          curl --fail --silent --show-error --max-time 5 --retry 20 --retry-connrefused --retry-delay 3 "$base_url/api/speech/sarvam" > /tmp/khata-provider.json
+          curl --fail --silent --show-error --max-time 5 --retry 20 --retry-all-errors --retry-delay 3 "$base_url/api/speech/sarvam" > /tmp/khata-provider.json
           node -e 'require("node:assert/strict").deepEqual(require("/tmp/khata-provider.json"), { available: false })'
           curl --fail --silent --show-error --max-time 5 "$base_url/" > /dev/null
           curl --fail --silent --show-error --max-time 5 "$base_url/app" > /tmp/khata-app.html
