@@ -495,7 +495,7 @@ function Transcript({ store }: { store: LiveTranscript }) {
 
 export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistantProps) {
   const isListening = state.micActive;
-  const isProcessing = state.state === 'processing';
+  const isProcessing = state.state === 'processing' || state.transcribing;
   const isSpeaking = state.state === 'speaking';
   const isConfirming = state.state === 'confirming';
   const isError = !!state.error;
@@ -504,7 +504,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
   const isAwaitingName = state.state === 'awaiting_name';
   const isMicDenied = state.error === 'mic-denied';
 
-  const micDisabled = isProcessing || isSpeaking || isSaving;
+  const micDisabled = (isProcessing && !state.transcribing) || isSpeaking || isSaving;
   const showPendingCard = state.pendingTransaction !== null && !isSuccess;
   const showTextInput = state.state === 'awaiting_type' || !!state.pendingTransaction || !state.supported || isError;
 
@@ -532,7 +532,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
         {isListening && <Mic className="h-3 w-3" />}
         {isConfirming && <Mic className="h-3 w-3" />}
         {isAwaitingName && <User className="h-3 w-3" />}
-        {state.activating ? 'Activating microphone…' : isListening ? 'Listening…' : isError ? 'Microphone unavailable' : STATE_LABELS[state.state]}
+        {state.transcribing ? 'Understanding…' : state.activating ? 'Activating microphone…' : isListening ? 'Listening…' : isError ? 'Microphone unavailable' : STATE_LABELS[state.state]}
       </div>
 
       {/* Waveform area */}
@@ -563,7 +563,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
                     ? 'bg-destructive text-white'
                     : 'gradient-navy text-white hover:scale-105 shadow-lg hover:shadow-xl',
         )}
-        aria-label={isListening || state.activating ? 'Stop listening' : 'Start speaking'}
+        aria-label={isListening || state.activating || state.transcribing ? 'Stop listening' : 'Start speaking'}
       >
         {isListening ? (
           <MicOff className="h-7 w-7" />
@@ -582,6 +582,11 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
 
       {/* Live transcript — below mic, above response */}
       <Transcript store={liveTranscript} />
+
+      {state.activeEngine && <p className="text-xs text-muted-foreground">
+        {state.activeEngine === 'sarvam' ? 'Sarvam AI' : 'Browser Speech Recognition'}
+      </p>}
+      {state.recognitionNotice && <p role="status" className="text-xs text-muted-foreground">{state.recognitionNotice}</p>}
 
       {state.timedOut && (
         <p className="text-xs text-muted-foreground">Listening paused. Tap the mic to continue.</p>

@@ -394,8 +394,8 @@ test('Marathi credit captures a name and requires explicit confirmation before s
 
 test('contextual Udhaar clarifies direction and keeps the amount through name and confirmation', async () => {
   const { machine, saved, spoken, finish } = conversation();
-  machine.handleTranscript('ढाई हजार रुपए की उधर', ['ढाई हजार रुपये उधार दिए']);
-  assert.match(spoken(), /नया उधार है या उधार की वापसी/);
+  machine.handleTranscript('ढाई हजार रुपए की उधर', ['ढाई हजार रुपये उधार वापस मिले']);
+  assert.match(spoken(), /पैसे बाहर गए या वापस आए/);
   finish();
   assert.equal(machine.getState(), 'awaiting_type');
   machine.manualConfirm();
@@ -560,4 +560,79 @@ test('natural amount corrections and spellings remain compatible with ordinary p
   assert.equal(extractAmount('सवा चार लाख'), 425000);
   assert.equal(extractAmount('दो करोड़ पाँच लाख'), 20500000);
   assert.equal(extractAmount('Do, paanch, zero, shunya'), null);
+});
+
+test('direction clarification accepts natural Roman Hindi and Devanagari without losing the original draft', async () => {
+  for (const [type, replies] of [
+    ['udhaar_given', ['Naya udhaar hai', 'Naya udhaar', 'Udhaar diya hai', 'Udhaar diye', 'Naya khata', 'नया उधार है।', 'उधार दिये।', 'नया खाता']],
+    ['udhaar_repaid', ['Udhaar ki wapsi', 'Paise wapas mile', 'Ramesh ne udhaar chukaya', 'Purana udhaar wapas mila', 'उधार की वापसी।', 'पैसे वापस मिले', 'पुराना उधार वापस मिला।']],
+  ] as const) {
+    for (const reply of replies) {
+      const { machine, saved, finish, resumes, spoken } = conversation();
+      machine.handleTranscript('Ramesh ke naam par dhai hazaar rupaye ka udhaar wapas');
+      finish();
+      assert.equal(machine.getState(), 'awaiting_type');
+      assert.ok(machine.handleTranscript(reply), reply);
+      assert.equal(machine.getPending()?.type, type, reply);
+      assert.equal(machine.getPending()?.amount, 2500);
+      assert.equal(machine.getPending()?.partyName, 'Ramesh');
+      if (type === 'udhaar_given') assert.match(spoken(), /Ramesh के नाम पर दो हज़ार पाँच सौ रुपये उधार दिए/);
+      finish();
+      assert.equal(resumes(), 2);
+      assert.equal(saved.length, 0);
+      machine.handleTranscript('haan');
+      await Promise.resolve();
+      assert.deepEqual(saved.map((entry) => [entry.type, entry.amount, entry.partyName]), [[type, 2500, 'Ramesh']]);
+    }
+  }
+});
+
+test('direction clarification rejects prompt echo, generic acknowledgements and conflicting alternatives', () => {
+  const { machine, saved, spoken, finish } = conversation();
+  machine.handleTranscript('रमेश के नाम पर ढाई हजार रुपए का उधार वापस।');
+  finish();
+  assert.equal(machine.handleTranscript(spoken()), false);
+  for (const [reply, alternatives] of [
+    ['haan', undefined],
+    ['उधार', undefined],
+    ['उधार दिया या वापस मिला', undefined],
+    ['नया उधार वापस मिला', undefined],
+    ['naya khata', ['udhaar ki wapsi']],
+  ] as const) {
+    machine.handleTranscript(reply, alternatives ? [...alternatives] : undefined);
+    finish();
+    assert.equal(machine.getState(), 'awaiting_type');
+    assert.equal(saved.length, 0);
+  }
+  machine.handleTranscript('Udhaar diya hai');
+  finish();
+  assert.equal(machine.getPending()?.amount, 2500);
+  assert.equal(machine.getPending()?.partyName, 'रमेश');
+  assert.equal(saved.length, 0);
+});
+
+test('Ramesh Udhaar goes straight to confirmation and reports a single committed entry', async () => {
+  const { machine, saved, finish, resumes, spoken } = conversation();
+  machine.handleTranscript('Ramesh ke naam par dhai hazaar rupaye ka udhaar');
+  assert.equal(machine.getPending()?.type, 'udhaar_given');
+  assert.equal(machine.getPending()?.amount, 2500);
+  assert.equal(machine.getPending()?.partyName, 'Ramesh');
+  assert.match(spoken(), /Ramesh के नाम पर दो हज़ार पाँच सौ रुपये उधार दिए/);
+  assert.equal(saved.length, 0);
+  finish();
+  assert.equal(machine.getState(), 'confirming');
+  assert.equal(resumes(), 1);
+  machine.handleTranscript('Haan, save kar do');
+  machine.handleTranscript('Haan, save kar do');
+  await Promise.resolve();
+  assert.deepEqual(saved.map((entry) => [entry.type, entry.amount, entry.partyName]), [['udhaar_given', 2500, 'Ramesh']]);
+  assert.match(spoken(), /हो गया, मित्र.*Ramesh के नाम पर दो हज़ार पाँच सौ रुपये/);
+});
+
+test('an explicit borrowing transcript cannot become Udhaar Given through an alternative', () => {
+  const { machine, saved } = conversation();
+  machine.handleTranscript('Maine Ramesh se 2500 udhaar liya', ['Ramesh ko 2500 udhaar diya']);
+  assert.equal(machine.getPending(), null);
+  machine.manualConfirm();
+  assert.equal(saved.length, 0);
 });

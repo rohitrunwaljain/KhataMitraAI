@@ -161,6 +161,26 @@ function extractStandaloneName(text: string): string | undefined {
 const NON_NAME_REPLY = /^(?:hello|nothing|no idea|i don't know|i do not know|samajh nahi aaya|pata nahi|naam|name|kis ke naam|namaste|समझ नहीं आया|पता नहीं|किसके नाम|नाम|नमस्ते)$/iu;
 const NAME_CANCEL = /^(?:cancel(?: karo)?|no|nahi|nahin|कैंसल(?: करो)?|नहीं|नही)[।,.!?]*$/iu;
 
+// These replies identify direction only while clarifying an existing Udhaar draft.
+function udhaarDirectionReply(text: string): 'udhaar_given' | 'udhaar_repaid' | undefined {
+  const reply = normalize(text).replace(/[।.!?]+$/u, '');
+  if (/^(?:(?:naya|nayaa|nayi|नया|नई|नवीन) (?:udhaar|udhar|udhari|उधार|उधारी|khata|खाता)|(?:(?:udhaar|udhar|उधार|उधारी) )?(?:diya|diye|दिया|दिए|दिये|दिली)|given)(?: (?:hai|है|आहे))?$/u.test(reply)) return 'udhaar_given';
+  if (/^(?:(?:(?:purana|पुराना) )?(?:(?:udhaar|udhar|उधार|उधारी|paise|पैसे) (?:(?:ki|की) )?)?(?:wapsi|wapasi|vapsi|वापसी|(?:wapas|wapis|vapas|वापस|वापिस|परत) (?:mila|mile|mili|मिला|मिले|मिली|मिळाली))|repaid)(?: (?:hai|है|आहे))?$/u.test(reply)) return 'udhaar_repaid';
+}
+
+function clarifiedUdhaarType(result: ParseResult) {
+  const direct = udhaarDirectionReply(result.raw);
+  if (direct) return direct;
+  const reply = normalize(result.raw);
+  const ambiguous = /(?:^| )(?:(?:ya|या|or|nahi|nahin|नहीं|नही|not)(?=$|[ .,।!?]))/u.test(reply);
+  const newCredit = /(?:^| )(?:naya|nayi|नया|नई) (?:udhaa?r|udhari|उधार|उधारी|khata|खाता)(?=$|[ .,।!?])/u.test(reply);
+  const repayment = /(?:^| )(?:wapsi|wapas|wapis|chukaya|वापसी|वापस|वापिस|चुकाया)(?=$|[ .,।!?])/u.test(reply);
+  const type = result.transaction?.type;
+  const explicitGiven = /(?:^| )(?:diya|diye|दिया|दिए|दिये|दिली|दिले|given)(?=$|[ .,।!?])/u.test(reply);
+  return !ambiguous && !(newCredit && repayment) && (type === 'udhaar_repaid' || (type === 'udhaar_given' && explicitGiven))
+    ? type : undefined;
+}
+
 const AMOUNT_REJECTION = /^(?:nahi|nahin|no|नहीं|नही|galat hai|गलत है|itna nahi|इतना नहीं)$/u;
 
 const EXPLICIT_CONFIRMATION = /^(?:(?:haan|han|yes|हाँ|हां)(?:[ ,]+(?:save|सेव)(?: (?:kar do|karo|कर दो|करो))?)?|(?:save|सेव) (?:kar do|karo|it|कर दो|करो)|confirm(?: karo)?|कन्फर्म)$/iu;
@@ -491,7 +511,7 @@ export class ConversationMachine {
 
   private promptType(isRetry = false): void {
     const text = this.typeDraft?.creditDirectionUnclear
-      ? this.marathi ? 'मित्र, ही नवीन उधारी आहे की उधारीची परतफेड?' : 'मित्र, यह नया उधार है या उधार की वापसी?'
+      ? this.marathi ? 'मित्र, पैसे दिले की परत आले?' : 'मित्र, पैसे बाहर गए या वापस आए?'
       : this.marathi ? 'मित्र, कोणता व्यवहार नोंदवू?' : 'मित्र, कौन सा लेन-देन लिखूँ?';
     const response = { text, speech: text };
     if (isRetry) this.retry(response);
@@ -502,13 +522,14 @@ export class ConversationMachine {
     const draft = this.typeDraft!;
     const transaction = primary.transaction;
     const reply = normalize(primary.raw).replace(/[।.!?]+$/u, '');
-    const direction = /^(?:diya|diye|दिया|दिए|दिये|दिली|given)$/u.test(reply) ? 'udhaar_given'
-      : /^(?:wapas mila|wapas mile|वापस मिला|वापस मिले|वापस मिली|परत मिळाली|repaid)$/u.test(reply) ? 'udhaar_repaid'
-      : undefined;
-    const type = draft.creditDirectionUnclear ? direction ?? transaction?.type : transaction?.type;
-    const matchesCredit = type === 'udhaar_given' || type === 'udhaar_repaid';
-    const conflict = alternatives.some((alt) => alt.transaction && alt.transaction.type !== type);
-    if (!type || conflict || (draft.creditDirectionUnclear && !matchesCredit)) {
+    const type = draft.creditDirectionUnclear ? clarifiedUdhaarType(primary) : transaction?.type;
+    const conflict = alternatives.some((alt) => {
+      const alternativeType = draft.creditDirectionUnclear
+        ? clarifiedUdhaarType(alt) : alt.transaction?.type;
+      return alternativeType && alternativeType !== type;
+    });
+    if (!type || conflict) {
+      this.updateDebug({ outcome: 'Transaction direction or type remains unclear; draft retained' });
       this.promptType(true);
       return;
     }
@@ -525,8 +546,8 @@ export class ConversationMachine {
     this.handleRecordIntent({
       type, amount, amountAmbiguous,
       description: buildDescription(type, amount, reply),
-      partyName: transaction?.partyName ?? draft.partyName,
-      paymentMethod: transaction?.paymentMethod ?? draft.paymentMethod,
+      partyName: draft.partyName ?? transaction?.partyName,
+      paymentMethod: draft.paymentMethod ?? transaction?.paymentMethod,
     }, clarification, verify);
   }
 

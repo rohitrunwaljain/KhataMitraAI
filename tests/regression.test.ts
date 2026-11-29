@@ -13,14 +13,15 @@ describe('Regression: Udhaar repayment priority', () => {
     assert.equal(result.transaction?.amount, 5000);
   });
 
-  it('"udhaar ke wapas" should be detected as udhaar_repaid', () => {
+  it('directionless "udhaar ke wapas" should ask for clarification', () => {
     const result = parseCommand('5000 ka udhaar ke wapas');
-    assert.equal(result.intent, 'record');
-    assert.equal(result.transaction?.type, 'udhaar_repaid');
+    assert.equal(result.intent, 'clarify_type');
+    assert.equal(result.creditDirectionUnclear, true);
+    assert.equal(result.amount, 5000);
   });
 
   it('"udhaar chukta" should be detected as udhaar_repaid', () => {
-    const result = parseCommand('ramesh ka 3000 udhaar chukta');
+    const result = parseCommand('ramesh ne 3000 udhaar chukta kiya');
     assert.equal(result.intent, 'record');
     assert.equal(result.transaction?.type, 'udhaar_repaid');
   });
@@ -231,15 +232,14 @@ it('parses Marathi numbers with transaction vocabulary', () => {
   }
 });
 
-it('retains the amount in contextual credit transcripts with missing direction', () => {
+it('defaults contextual credit variants to Udhaar Given and retains the amount', () => {
   for (const transcript of [
     'ढाई हजार रुपए की उधर', 'ढाई हजार रुपये का ऊधार', 'dhai hazaar rupaye ka udar',
     'dhai hazaar udhar', '2500 udhaar',
   ]) {
     const result = parseCommand(transcript);
-    assert.equal(result.intent, 'clarify_type', transcript);
-    assert.equal(result.amount, 2500, transcript);
-    assert.equal(result.creditDirectionUnclear, true, transcript);
+    assert.equal(result.transaction?.type, 'udhaar_given', transcript);
+    assert.equal(result.transaction?.amount, 2500, transcript);
   }
   assert.equal(parseCommand('वह उधर गया').intent, 'unknown');
   assert.equal(parseCommand('500 रुपये उधर भेजो').creditDirectionUnclear, undefined);
@@ -290,4 +290,24 @@ it('rejects split numbers, combined coefficients and repeated or ascending scale
     assert.equal(extractAmount(transcript), null, transcript);
     assert.equal(parseCommand(`${transcript} रुपये की बिक्री`).transaction?.amountAmbiguous, true, transcript);
   }
+});
+
+it('defaults ordinary Udhaar commands and keeps repayment and borrowing distinct', () => {
+  for (const transcript of [
+    'Udhaar', 'Udhaar diya', 'Udhaar diye', 'rupaye ka udhaar', 'Naya udhaar',
+    'Udhaar likh do', 'Udhaar ki entry karo', '500 rupaye udhar', 'नया उधार लिख दो',
+  ]) assert.equal(parseCommand(transcript).transaction?.type, 'udhaar_given', transcript);
+
+  for (const transcript of [
+    'Udhaar wapas mila', 'Udhaar ki wapsi', 'Paise wapas aaye',
+    'Ramesh ne 2500 udhaar chukaya', 'रमेश ने ढाई हजार रुपये उधार जमा किया',
+  ]) assert.equal(parseCommand(transcript).transaction?.type, 'udhaar_repaid', transcript);
+
+  for (const transcript of ['Maine Ramesh se 2500 udhaar liya', 'मैंने 2500 रुपये उधार चुकाया', 'मुझे 2500 रुपये उधार मिला']) {
+    assert.equal(parseCommand(transcript).intent, 'unsupported_credit', transcript);
+  }
+  for (const transcript of ['2500 udhaar chukaya', '2500 udhaar jama kiya', 'नया उधार वापस मिला']) {
+    assert.equal(parseCommand(transcript).creditDirectionUnclear, true, transcript);
+  }
+  assert.equal(parseCommand('2500 rupaye udhaar pe kharidi').intent, 'clarify_type');
 });

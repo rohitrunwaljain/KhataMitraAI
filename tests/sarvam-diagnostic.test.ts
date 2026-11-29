@@ -12,7 +12,7 @@ test('Sarvam diagnostic gates requests and compares the same clip with server-on
     delete process.env.SARVAM_API_KEY;
     delete process.env.SARVAM_DIAGNOSTIC_TOKEN;
     const url = 'https://preview.example.test/api/diagnostics/sarvam';
-    assert.deepEqual(await GET(new Request(url)).json(), { configured: false, requiresToken: true });
+    assert.deepEqual(await GET(new Request(url)).json(), { configured: false, authorized: false, requiresToken: true });
     const body = Uint8Array.of(1, 2, 3);
     const request = (headers?: Record<string, string>) => new Request(url, {
       method: 'POST', body, headers: { 'content-type': 'audio/webm;codecs=opus', ...headers },
@@ -32,7 +32,7 @@ test('Sarvam diagnostic gates requests and compares the same clip with server-on
       assert.deepEqual(new Uint8Array(await (form.get('file') as File).arrayBuffer()), body);
       return Response.json({ transcript: form.get('mode') === 'verbatim' ? 'दो हजार पाँच सौ' : '200500' });
     });
-    assert.deepEqual(await GET(new Request(url)).json(), { configured: true, requiresToken: true });
+    assert.deepEqual(await GET(new Request(url)).json(), { configured: true, authorized: false, requiresToken: true });
     assert.equal((await POST(request())).status, 403);
     assert.equal((await POST(request({ 'x-sarvam-diagnostic-token': token, 'sec-fetch-site': 'cross-site' }))).status, 403);
     assert.equal((await POST(request({ 'x-sarvam-diagnostic-token': token, 'content-type': 'text/plain' }))).status, 415);
@@ -49,6 +49,9 @@ test('Sarvam diagnostic gates requests and compares the same clip with server-on
     assert.deepEqual(results.map(({ mode, amount }: { mode: string; amount: number }) => [mode, amount]),
       [['verbatim', 2500], ['transcribe', 200500]]);
     assert.equal(mockedFetch.mock.callCount(), 2);
+    assert.equal((await GET(new Request(url, {
+      headers: { 'x-sarvam-diagnostic-token': token },
+    })).json()).authorized, true);
   } finally {
     if (savedKey === undefined) delete process.env.SARVAM_API_KEY;
     else process.env.SARVAM_API_KEY = savedKey;

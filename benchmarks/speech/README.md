@@ -35,7 +35,7 @@ See [the technical evaluation](./ENGINE-EVALUATION.md) for the candidate engines
 
 The optional Profile diagnostic uses Sarvam's REST endpoint through Node.js `fetch` and `FormData`. The app starts normally with neither secret present. The test is independent of voice transaction entry.
 
-- **Local development** — Open `.env.local` in the repository root, beside `package.json`, using a local editor. Add `SARVAM_API_KEY=<your Sarvam key>` and save. Restart `npm run dev` and open `http://localhost:3000/profile`. A separate access token is optional for loopback development. Both `.env` and `.env.local` are ignored by Git and excluded from Docker build context.
+- **Local development** — Open `.env.local` in the repository root, beside `package.json`, using a local editor. Add `SARVAM_API_KEY=<your Sarvam key>` and save. Restart `npm run dev` and open `http://localhost:3000/profile`. Add a separate `SARVAM_DIAGNOSTIC_TOKEN` for this protected diagnostic. Both `.env` and `.env.local` are ignored by Git and excluded from Docker build context.
 - **Hostinger preview** — In hPanel open **Websites → Dashboard → Deployments → Settings and redeploy → Environment Variables** for the preview Node.js application. Add `SARVAM_API_KEY` with the key and `SARVAM_DIAGNOSTIC_TOKEN` with a different high-entropy secret generated in a password manager. Apply the variables to the preview build when you are ready to restart or redeploy it. Neither variable should have a `NEXT_PUBLIC_` prefix. The password-style field in Profile takes the separate diagnostic token only.
 - **Docker Compose** — Put the same two entries in the ignored root `.env` file, then run `docker compose up --build`. Compose passes them to Node at runtime. Use the separate diagnostic token in Profile. Both variables can be omitted for normal key-free startup.
 
@@ -51,3 +51,11 @@ Open **Profile → Sarvam Speech Recognition Test**, optionally check **Compare 
 To score a comparison, put each mode's raw transcript in its own JSONL row with a distinct engine label and the same sample ID. Use `null` for failed attempts. Keep the server duration separately from live speech latency. Enter timing fields in the scorer only if you measured from the required speech landmarks.
 
 [Sarvam REST reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) · [Hostinger Node.js deployment settings](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)
+
+## Main Sarvam voice flow
+
+On the preview branch, open **Profile → Speech Recognition Engine** and select **Auto** or **Sarvam AI**. Normal voice entry uses an anonymous browser session when Sarvam is configured. The diagnostic token is reserved for the separate developer test. Use **Browser Speech Recognition** to force the key-free engine. No API key is entered in the browser.
+
+Return to **App** and tap the mic once. After speech begins, about 650 ms of quiet ends the recording. The screen shows **Understanding** during the REST request. Recording resumes after Mitra finishes a response that expects a reply. On provider failure, the conversation switches to browser recognition and asks you to repeat the current reply. The draft stays in place. App turns use verbatim only and share the daily and concurrent request budget with diagnostics.
+
+Try `Ramesh Kumar ke naam par dhai hazaar rupaye udhaar diye`. Check that the draft shows Udhaar Given, Ramesh Kumar and ₹2,500. Say `Nahi, teen hazaar paanch sau`, then confirm and verify a single ₹3,500 entry. Repeat on desktop Chrome and Android Chrome, including with a pause, a quiet speaker and shop noise. Ask for the daily summary. In Voice Debug, record **Speech end → spoken response** as well as **Sarvam server round trip**. The first includes endpointing, upload, interpretation and the start of browser speech synthesis.

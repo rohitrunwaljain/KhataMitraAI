@@ -28,11 +28,14 @@ export interface Party {
   createdAt: number;
 }
 
+export type SpeechEngine = 'auto' | 'sarvam' | 'browser';
+
 export interface AppSettings {
   shopName: string;
   merchantName: string;
   language: 'hi' | 'en' | 'mr';
   voiceEnabled: boolean;
+  speechEngine?: SpeechEngine;
   voiceRate: number;
   voicePitch: number;
   voiceVolume: number;
@@ -44,6 +47,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   merchantName: '',
   language: 'hi',
   voiceEnabled: true,
+  speechEngine: 'auto',
   voiceRate: 0.9,
   voicePitch: 1.0,
   voiceVolume: 1.0,
