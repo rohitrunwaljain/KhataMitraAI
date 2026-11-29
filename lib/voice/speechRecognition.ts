@@ -97,10 +97,10 @@ export interface RecognitionAlternative {
 interface RecognitionOptions {
   local?: boolean;
   phrases?: readonly string[];
-  acceptLateResult?: boolean;
+  finishOnEnd?: boolean;
 }
 
-function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+export function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
   return (
     (window as unknown as { SpeechRecognition?: SpeechRecognitionConstructor }).SpeechRecognition ||
@@ -195,7 +195,7 @@ export class VoiceRecognizer {
           callbacks.onInterim?.(result[0].transcript);
           return;
         }
-        this.abort();
+        if (!options.finishOnEnd) this.abort();
         if (callbacks.onDiagnosticResult) {
           callbacks.onDiagnosticResult(Array.from(result, ({ transcript, confidence }) => ({
             transcript, confidence: Number.isFinite(confidence) ? confidence : undefined,
@@ -210,12 +210,12 @@ export class VoiceRecognizer {
       };
       recognition.onerror = (event) => {
         if (!current()) return;
-        this.abort();
+        if (!options.finishOnEnd) this.abort();
         callbacks.onError?.(event.error);
       };
       recognition.onend = () => {
         if (!current()) return;
-        if (!options.acceptLateResult) this.recognition = null;
+        this.recognition = null;
         callbacks.onEnd?.();
       };
       recognition.start();

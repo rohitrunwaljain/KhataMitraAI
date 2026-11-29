@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker, isSpeechSynthesisSupported, type VoiceInfo } from '@/lib/voice/speechSynthesis';
 import { getPartyNames } from '@/lib/calculations';
+import { NativeSpeechTest } from '@/components/native-speech-test';
 import { IndianAmountTest } from '@/components/indian-amount-test';
 import { CustomerNameTest } from '@/components/customer-name-test';
 import { Logo } from '@/components/logo';
@@ -23,6 +24,7 @@ export default function ProfilePage() {
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
+  const [nativeTestActive, setNativeTestActive] = useState(false);
   const [amountTestActive, setAmountTestActive] = useState(false);
   const [nameTestActive, setNameTestActive] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<VoiceInfo[]>([]);
@@ -239,7 +241,7 @@ export default function ProfilePage() {
                   variant="outline"
                   size="sm"
                   onClick={handleTestVoice}
-                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive || amountTestActive}
+                  disabled={!ttsSupported || testStatus === 'playing' || nameTestActive || amountTestActive || nativeTestActive}
                   className="w-full"
                 >
                   {testStatus === 'playing' ? (
@@ -257,14 +259,19 @@ export default function ProfilePage() {
 
           <CustomerNameTest
             knownNames={getPartyNames(transactions)}
-            voicePlaying={testStatus === 'playing' || amountTestActive}
+            voicePlaying={testStatus === 'playing' || amountTestActive || nativeTestActive}
             onActiveChange={setNameTestActive}
           />
 
           <IndianAmountTest
             locale={{ hi: 'hi-IN', en: 'en-IN', mr: 'mr-IN' }[settings.language]}
             onActiveChange={setAmountTestActive}
-            blocked={nameTestActive || testStatus === 'playing'}
+            blocked={nameTestActive || nativeTestActive || testStatus === 'playing'}
+          />
+
+          <NativeSpeechTest
+            blocked={nameTestActive || amountTestActive || testStatus === 'playing'}
+            onActiveChange={setNativeTestActive}
           />
 
           {/* Data Management */}

@@ -98,6 +98,11 @@ for (const desktop of [false, true]) {
       act(() => first.onstart?.());
       assert.equal(voice.state.micActive, true);
       act(() => first.result(true, 'Aaj paanch hazaar udhaar diye'));
+      if (desktop) {
+        assert.equal(voice.state.micActive, true);
+        assert.equal(voice.state.pendingTransaction, null);
+        act(() => first.onend?.());
+      }
       assert.equal(voice.state.micActive, false);
       assert.equal(voice.state.pendingTransaction?.amount, 5000);
       act(() => context.mock.timers.tick(50));
@@ -124,7 +129,6 @@ for (const desktop of [false, true]) {
         second.result(false, 'रमेश');
         second.onspeechend?.();
         second.onend?.();
-        if (desktop) context.mock.timers.tick(400);
         context.mock.timers.tick(50);
       });
       assert.equal(recognitions.length, 2, 'a name turn with speech but no final ends the attempt');
@@ -155,11 +159,8 @@ for (const desktop of [false, true]) {
       assert.equal(voice.state.micActive, true, 'recognizer waits for delayed final text');
       const nameAlternatives = ['Ramesh ke naam par', 'Ramesh', 'ramesh', 'Ramesh ke naam pe', 'Ramesh.'];
       act(() => {
-        if (desktop) {
-          recognitions[2].onend?.();
-          context.mock.timers.tick(200);
-        }
         recognitions[2].result(true, ...nameAlternatives);
+        if (desktop) recognitions[2].onend?.();
         context.mock.timers.tick(50);
       });
       assert.deepEqual(voice.state.debug?.alternatives, nameAlternatives);
@@ -175,28 +176,32 @@ for (const desktop of [false, true]) {
         if (desktop) {
           context.mock.timers.tick(4000);
           recognitions[3].onaudioend?.();
-          context.mock.timers.tick(11999);
+          context.mock.timers.tick(46000);
         } else {
           context.mock.timers.tick(7999);
         }
       });
       assert.equal(voice.state.micActive, true);
       act(() => {
-        context.mock.timers.tick(1);
+        if (desktop) recognitions[3].onend?.();
+        else context.mock.timers.tick(1);
         context.mock.timers.tick(50);
       });
       assert.equal(voice.state.timedOut, true);
       assert.equal(voice.state.micActive, false);
       assert.equal(voice.state.pendingTransaction?.amount, 5000);
       assert.equal(saved.length, 0);
-      assert.equal(voice.state.debug?.outcome, 'final-result-timeout');
+      assert.equal(voice.state.debug?.outcome, desktop ? 'browser-no-final' : 'final-result-timeout');
       assert.equal(voice.state.debug?.resultEventCount, 0);
-      assert.ok((voice.state.debug?.recognitionDurationMs ?? 0) >= (desktop ? 16000 : 8000));
+      assert.ok((voice.state.debug?.recognitionDurationMs ?? 0) >= (desktop ? 50000 : 8000));
       assert.match(spoken[3].text, /माइक टैप करके फिर बोलिए/);
       act(() => spoken[3].onend?.());
       assert.equal(voice.state.timedOut, true);
       act(() => voice.actions.toggleMic());
-      act(() => recognitions[4].onerror?.({ error: 'not-allowed' }));
+      act(() => {
+        recognitions[4].onerror?.({ error: 'not-allowed' });
+        if (desktop) recognitions[4].onend?.();
+      });
       assert.equal(voice.state.error, 'mic-denied');
       assert.equal(voice.state.pendingTransaction?.partyName, 'Ramesh');
       await act(async () => { voice.actions.manualConfirm(); });
