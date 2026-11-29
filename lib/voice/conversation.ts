@@ -30,6 +30,18 @@ import { normalize, parseCommand } from '../parser/parseCommand';
  *   error          → an error occurred
  */
 
+function marathiResponse(text: string): ResponseTemplate {
+  return { text, speech: text };
+}
+
+function marathiTransaction(type: PendingTransaction['type'], amount: number, partyName?: string): string {
+  const labels: Record<PendingTransaction['type'], string> = {
+    sale: 'विक्री', purchase: 'खरेदी', expense: 'खर्च', receipt: 'रक्कम जमा',
+    supplier_payment: 'पुरवठादाराला दिले', udhaar_given: 'उधारी दिली', udhaar_repaid: 'उधारी परत मिळाली',
+  };
+  return `${amount} रुपये, ${labels[type]}${partyName ? ', ' + partyName : ''}.`;
+}
+
 export type ConversationState =
   | 'idle'
   | 'listening'
@@ -71,6 +83,7 @@ export interface DebugInfo {
   recognitionEnvironment?: string;
   recognitionSettings?: string;
   recognitionDurationMs?: number;
+  timings?: Record<string, number>;
   resultEventCount?: number;
   terminationReason?: string;
   retryReason?: string;
@@ -101,6 +114,8 @@ export interface ConversationConfig {
    * responsible for actually starting the recognizer.
    */
   onResumeListening?: () => void;
+  getLanguage?: () => string;
+  onInterpreted?: () => void;
   getKnownNames?: () => readonly string[];
 }
 
@@ -126,7 +141,7 @@ function extractStandaloneName(text: string): string | undefined {
   const words = name.split(/\s+/);
   if (words.length > 4 || words.some((word) => !/^\p{L}[\p{L}\p{M}'’-]*$/u.test(word))) return undefined;
   if (words.every((word) => COMMAND_WORDS.has(word.toLowerCase())
-    || /^(?:हाँ|हां|नहीं|नही|सेव|कर|करो|दो|ठीक|मित्र|रुपये|रुपए|उधार|हज़ार|हजार|लाख|करोड़|पैसे|बिक्री|खर्च)$/u.test(word))) return undefined;
+    || /^(?:हाँ|हां|नहीं|नही|सेव|कर|करो|दो|ठीक|मित्र|रुपये|रुपए|उधार|हज़ार|हजार|लाख|करोड़|पैसे|बिक्री|खर्च|हो|सेव्ह|नोंद|करा)$/u.test(word))) return undefined;
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
@@ -150,6 +165,8 @@ export class ConversationMachine {
   private disposed = false;
   private needsAmount = false;
   private lastDebug: DebugInfo | null = null;
+
+  private finalReceivedAt?: number;
 
   constructor(private readonly config: ConversationConfig) {}
 
@@ -198,7 +215,9 @@ export class ConversationMachine {
     if (` ${spoken} `.includes(` ${heard} `)) return true;
     // A Hindi prompt can be transcribed in Roman Hindi or with the final vowel changed.
     const savePrompt = /(?:सेव कर दूँ|save kar doon)/iu.test(this.lastSpokenText);
-    return savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard);
+    const marathiSavePrompt = /नोंद करू का/u.test(this.lastSpokenText);
+    return (savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard))
+      || (marathiSavePrompt && /^(?:नोंद|सेव्ह) करा$/u.test(heard));
   }
 
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript): boolean {
@@ -214,6 +233,18 @@ export class ConversationMachine {
     }
     this.process(transcript, alternatives, raw);
     return true;
+  }
+
+  markFinalReceived(): void {
+    this.finalReceivedAt = performance.now();
+  }
+
+  private interpreted(): void {
+    if (this.finalReceivedAt !== undefined) {
+      this.recordTiming('Final result → interpretation', Math.round(performance.now() - this.finalReceivedAt), false);
+      this.finalReceivedAt = undefined;
+    }
+    this.config.onInterpreted?.();
   }
 
   private process(transcript: string, alternatives?: string[], raw = transcript): void {
@@ -254,7 +285,10 @@ export class ConversationMachine {
       return amount != null && amount > 0 && amount !== primaryAmount;
     });
     const needsRepeat = !!(primary.transaction?.amountAmbiguous || primary.correctionAmbiguous || amountConflict);
-    const explicitConfirm = EXPLICIT_CONFIRMATION.test(normalize(transcript).replace(/[।.!]+$/u, ''));
+    const reply = normalize(transcript).replace(/[।.!]+$/u, '');
+    const explicitConfirm = EXPLICIT_CONFIRMATION.test(reply)
+      || (this.marathi && /^(?:हो(?:[ ,]+(?:सेव्ह करा|नोंद करा))?|सेव्ह करा|नोंद करा)$/u.test(reply));
+    this.interpreted();
     this.updateDebug({
       rawTranscript: raw, alternatives, normalizedText: normalizeAmountText(transcript),
       alternativeAmounts: alternativesParsed.map((alt) => {
@@ -324,8 +358,9 @@ export class ConversationMachine {
       rawTranscript: transcript, alternatives: [...alternatives], normalizedText: normalize(transcript),
       intent: 'awaiting_name', detectedPartyName: undefined,
     });
-    if (NAME_CANCEL.test(normalize(transcript))) {
+    if (NAME_CANCEL.test(normalize(transcript)) || (this.marathi && /^(?:नाही|रद्द करा)[।.!]*$/u.test(normalize(transcript)))) {
       this.updateDebug({ outcome: 'Cancellation recognized during name collection' });
+      this.interpreted();
       this.manualCancel();
       return;
     }
@@ -346,6 +381,7 @@ export class ConversationMachine {
     }
     if (primary.name && options.size === 1) {
       this.updateDebug({ outcome: 'Name accepted; confirmation required' });
+      this.interpreted();
       this.applyName(primary.name);
       return;
     }
@@ -362,6 +398,7 @@ export class ConversationMachine {
       this.nameOptions = [...options].sort(([a], [b]) => Number(known.has(b)) - Number(known.has(a)))
         .map(([, name]) => name);
     }
+    this.interpreted();
     this.nameCaptureFailed();
   }
 
@@ -371,7 +408,7 @@ export class ConversationMachine {
 
   recognitionTimedOut(): void {
     if (this.isBusy() || this.disposed) return;
-    this.speak({
+    this.speak(this.marathi ? marathiResponse('मित्र, आवाज समजला नाही. माईकवर टॅप करून पुन्हा बोला.') : {
       text: 'Mitra, awaaz samajh nahi aayi. Mic tap karke phir boliye.',
       speech: 'मित्र, आवाज़ समझ नहीं आई। माइक टैप करके फिर बोलिए।',
     }, this.restingState());
@@ -394,7 +431,7 @@ export class ConversationMachine {
       text: 'Naam chunein ya phir se boliye.',
       speech: 'मित्र, नाम चुनें या फिर से बोलिए।',
     } : missingPartyName(this.pending!.type);
-    this.speak(response, 'awaiting_name', !manual);
+    this.speak(this.marathi ? marathiResponse(manual ? 'मित्र, ग्राहकाचे नाव टाइप करा.' : 'मित्र, ग्राहकाचे नाव पुन्हा सांगा.') : response, 'awaiting_name', !manual);
     return true;
   }
 
@@ -420,7 +457,14 @@ export class ConversationMachine {
     const response = clarification ?? (this.needsAmount ? repeatAmount()
       : this.requiresName() ? missingPartyName(tx.type)
       : confirmTransaction(tx.type, tx.amount, tx.partyName));
-    this.speak(response, this.restingState(), true);
+    if (this.marathi) {
+      const text = this.needsAmount ? 'मित्र, पूर्ण रक्कम पुन्हा सांगा.'
+        : this.requiresName() ? 'मित्र, ग्राहकाचे नाव सांगा.'
+        : marathiTransaction(tx.type, tx.amount, tx.partyName) + ' नोंद करू का?';
+      this.speak({ text, speech: text }, this.restingState(), true);
+    } else {
+      this.speak(response, this.restingState(), true);
+    }
   }
 
   manualConfirm(): void {
@@ -438,13 +482,14 @@ export class ConversationMachine {
     } catch {
       if (this.disposed) return;
       this.log('save-failed');
-      this.speak(saveFailure(), this.restingState());
+      this.speak(this.marathi ? marathiResponse('मित्र, नोंद जतन झाली नाही.') : saveFailure(), this.restingState());
       return;
     }
     if (this.disposed) return;
     this.pending = null;
     this.log('save-committed');
-    this.speak(success(tx.type, tx.amount, tx.partyName), 'success', false, id);
+    const saved = 'झाले, मित्र! ' + marathiTransaction(tx.type, tx.amount, tx.partyName) + ' नोंद झाली.';
+    this.speak(this.marathi ? { text: saved, speech: saved } : success(tx.type, tx.amount, tx.partyName), 'success', false, id);
   }
 
   manualCancel(): void {
@@ -454,7 +499,7 @@ export class ConversationMachine {
     this.unclearCount = 0;
     this.clearNameCapture();
     this.log('draft-cancelled');
-    this.speak(cancelled(), 'idle');
+    this.speak(this.marathi ? marathiResponse('नोंद रद्द केली, मित्र.') : cancelled(), 'idle');
   }
 
   private applyAmount(amount: number): void {
@@ -500,7 +545,15 @@ export class ConversationMachine {
     this.unclearCount++;
     const exhausted = this.unclearCount > 2;
     if (exhausted) this.unclearCount = 0;
-    this.speak(exhausted ? maxRetriesReached() : response, this.restingState(), !exhausted);
+    const retryResponse = this.marathi ? marathiResponse(exhausted
+      ? 'मित्र, माईकवर टॅप करून पुन्हा बोला.'
+      : this.needsAmount ? 'मित्र, पूर्ण रक्कम पुन्हा सांगा.' : 'मित्र, पुन्हा बोला.')
+      : exhausted ? maxRetriesReached() : response;
+    this.speak(retryResponse, this.restingState(), !exhausted);
+  }
+
+  private get marathi(): boolean {
+    return this.config.getLanguage?.() === 'mr';
   }
 
   private speak(response: ResponseTemplate, next: ConversationState, resume = false, id?: string): void {
@@ -532,6 +585,7 @@ export class ConversationMachine {
   }
 
   beginListeningTurn(turn: number, language: string): void {
+    this.finalReceivedAt = undefined;
     const previous = this.lastDebug;
     let history = previous?.history ?? [];
     if (previous?.recognitionTurn !== undefined) {
@@ -549,9 +603,13 @@ export class ConversationMachine {
     return [...(this.lastDebug?.events ?? []).slice(-29), new Date().toISOString() + ' ' + event];
   }
 
-  updateDebug(partial: Partial<DebugInfo>): void {
+  recordTiming(label: string, ms: number, notify = true): void {
+    this.updateDebug({ timings: { ...this.lastDebug?.timings, [label]: ms } }, notify);
+  }
+
+  updateDebug(partial: Partial<DebugInfo>, notify = true): void {
     this.lastDebug = { rawTranscript: '', ...this.lastDebug, ...partial, state: this.state };
-    this.emit({ state: this.state, debug: this.lastDebug });
+    if (notify) this.emit({ state: this.state, debug: this.lastDebug });
   }
 
   log(event: string, recognitionError?: string): void {

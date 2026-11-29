@@ -60,7 +60,7 @@ export default function AppPage() {
   );
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
-  const { state, actions } = useVoice(settings, saveTransaction, getQueryResult, knownNames);
+  const { state, actions, liveTranscript } = useVoice(settings, saveTransaction, getQueryResult, knownNames);
 
   return (
     <div className="min-h-screen gradient-mesh">
@@ -106,7 +106,7 @@ export default function AppPage() {
                 AI Munim
               </span>
             </div>
-            <VoiceAssistant state={state} actions={actions} />
+            <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
           </div>
 
           {/* Dashboard Cards */}

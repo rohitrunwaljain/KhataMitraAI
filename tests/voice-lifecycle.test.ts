@@ -72,7 +72,9 @@ for (const desktop of [false, true]) {
     }
 
     let voice!: ReturnType<typeof useVoice>;
+    let renders = 0;
     function Harness() {
+      renders++;
       const savedSettings = { ...DEFAULT_SETTINGS, amountSpeechHints: true };
       voice = useVoice(
         savedSettings,
@@ -146,9 +148,13 @@ for (const desktop of [false, true]) {
         recognitions[2].onstart?.();
         context.mock.timers.tick(10100);
         recognitions[2].onspeechstart?.();
-        recognitions[2].result(false, 'Ramesh');
       });
-      assert.equal(voice.state.debug?.interimTranscript, 'Ramesh');
+      const rendersBeforeInterim = renders;
+      act(() => recognitions[2].result(false, 'Ram'));
+      assert.equal(voice.liveTranscript.getSnapshot().text, 'Ram');
+      act(() => recognitions[2].result(false, 'Ramesh'));
+      assert.equal(renders, rendersBeforeInterim, 'interim text does not re-render the parent');
+      assert.equal(voice.liveTranscript.getSnapshot().text, 'Ramesh');
       act(() => context.mock.timers.tick(3000));
       assert.equal(voice.state.micActive, true, 'original reply deadline cannot stop active speech');
       assert.equal(voice.state.state, 'awaiting_name');
@@ -176,24 +182,23 @@ for (const desktop of [false, true]) {
         if (desktop) {
           context.mock.timers.tick(4000);
           recognitions[3].onaudioend?.();
-          context.mock.timers.tick(46000);
+          context.mock.timers.tick(40999);
         } else {
           context.mock.timers.tick(7999);
         }
       });
       assert.equal(voice.state.micActive, true);
       act(() => {
-        if (desktop) recognitions[3].onend?.();
-        else context.mock.timers.tick(1);
+        context.mock.timers.tick(1);
         context.mock.timers.tick(50);
       });
       assert.equal(voice.state.timedOut, true);
       assert.equal(voice.state.micActive, false);
       assert.equal(voice.state.pendingTransaction?.amount, 5000);
       assert.equal(saved.length, 0);
-      assert.equal(voice.state.debug?.outcome, desktop ? 'browser-no-final' : 'final-result-timeout');
+      assert.equal(voice.state.debug?.outcome, desktop ? 'capture-watchdog' : 'final-result-timeout');
       assert.equal(voice.state.debug?.resultEventCount, 0);
-      assert.ok((voice.state.debug?.recognitionDurationMs ?? 0) >= (desktop ? 50000 : 8000));
+      assert.ok((voice.state.debug?.recognitionDurationMs ?? 0) >= (desktop ? 45000 : 8000));
       assert.match(spoken[3].text, /माइक टैप करके फिर बोलिए/);
       act(() => spoken[3].onend?.());
       assert.equal(voice.state.timedOut, true);

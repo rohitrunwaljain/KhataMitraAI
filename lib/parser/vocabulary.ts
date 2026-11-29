@@ -17,14 +17,14 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
     type: 'sale',
     keywords: [
       'bikri', 'bikree', 'bech', 'becha', 'bechi', 'sales', 'sale',
-      'sold', 'selling', 'बिक्री', 'बेच', 'बेचा', 'बेची',
+      'sold', 'selling', 'विक्री', 'बिक्री', 'बेच', 'बेचा', 'बेची',
     ],
   },
   {
     type: 'purchase',
     keywords: [
       'kharid', 'kharidi', 'khareed', 'khareeda', 'purchase', 'bought',
-      'buying', 'खरीद', 'खरीदा', 'खरीदी',
+      'buying', 'खरेदी', 'खरीद', 'खरीदा', 'खरीदी',
     ],
   },
   {
@@ -40,14 +40,14 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
       'rassi', 'rased', 'rasid', 'receipt', 'received', 'paiya',
       'paisa mila', 'paisa mile', 'mila', 'mile', 'receive hue',
       'payment mila', 'payment mile', 'aaya paisa', 'paisa aaya',
-      'पैसा मिला', 'पैसा मिले', 'रसीद', 'राशि प्राप्त', 'मिला',
+      'पैसा मिला', 'पैसा मिले', 'रक्कम जमा', 'रुपये मिळाले', 'पैसे मिळाले', 'रसीद', 'राशि प्राप्त', 'मिला',
     ],
   },
   {
     type: 'supplier_payment',
     keywords: [
       'supplier', 'supplier ko diye', 'supplier ko diya', 'supplier payment',
-      'vendor ko diye', 'wholesaler ko', 'supplier ko', 'सप्लायर को',
+      'vendor ko diye', 'wholesaler ko', 'supplier ko', 'पुरवठादाराला', 'सप्लायर को',
       'सप्लायर को दिए', 'विक्रेता को',
     ],
   },
@@ -60,7 +60,7 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
       'wapas diye', 'wapas diya', 'wapas mila', 'wapas aaya',
       'repaid', 'paid back', 'returned', 'return', 'paisa wapas', 'refund',
       'udhaar chukta', 'udhar chukta', 'chukta',
-      'उधार वापस', 'वापस मिला', 'वापस मिले', 'लौटाए', 'चुकाया', 'उधार के वापस', 'वापस दिए', 'वापस दिया', 'पैसा वापस',
+      'उधारी परत', 'उधार परत', 'उधार वापस', 'वापस मिला', 'वापस मिले', 'लौटाए', 'चुकाया', 'उधार के वापस', 'वापस दिए', 'वापस दिया', 'पैसा वापस',
       'उधार चुकता', 'चुकता',
     ],
   },
@@ -70,7 +70,7 @@ export const TYPE_KEYWORDS: TypeKeyword[] = [
       'udhaar diya', 'udhar diya', 'udhar given', 'udhaar given',
       'udhaar gaya', 'udhar gaya', 'udhaar de', 'udhar de',
       'credit diya', 'on credit', 'udhaar likha', 'udhar likha',
-      'उधार दिया', 'उधार दे', 'उधार गया', 'उधार लिखा',
+      'उधारी दिली', 'उधार दिले', 'उधार दिया', 'उधार दे', 'उधार गया', 'उधार लिखा',
       // Bare "udhaar"/"udhar" — last resort, only if no wapas/chukta keyword matched
       'udhaar', 'udhar', 'उधार',
     ],
@@ -88,7 +88,7 @@ export const CONFIRM_KEYWORDS: string[] = [
 /** Cancellation keywords (no/nahi) */
 export const CANCEL_KEYWORDS: string[] = [
   'nahi', 'nahin', 'na', 'no', 'nope', 'cancel', 'cancel karo',
-  'nai', 'नहीं', 'नही', 'ना', 'कैंसल',
+  'nai', 'नहीं', 'नही', 'ना', 'कैंसल', 'नाही', 'रद्द करा',
 ];
 
 /** Correction keywords (change amount) */

@@ -137,7 +137,7 @@ export class VoiceSpeaker {
     // If user selected a specific voice, use it
     if (preferredVoiceId) {
       const selected = voices.find((v) => `${v.name}|||${v.lang}` === preferredVoiceId);
-      if (selected) return selected;
+      if (selected?.lang.toLowerCase().split('-')[0] === lang.toLowerCase().split('-')[0]) return selected;
     }
 
     // For other languages: exact match, then prefix

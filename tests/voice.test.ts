@@ -363,3 +363,29 @@ test('an idle recognition timeout speaks a retry instruction without starting a 
   assert.equal(resumes(), 0);
   assert.equal(saved.length, 0);
 });
+
+test('Marathi credit captures a name and requires explicit confirmation before saving', async () => {
+  const saved: PendingTransaction[] = [];
+  let spoken = '';
+  let finish = () => {};
+  const machine = new ConversationMachine({
+    getLanguage: () => 'mr',
+    onSpeak(text, done) { spoken = text; finish = done; },
+    async onSave(entry) { saved.push(entry); return 'marathi-credit'; },
+    async onQuery() { return { text: '', speech: '' }; },
+  });
+
+  machine.handleTranscript('आज अडीच हजार रुपये उधारी दिली');
+  assert.match(spoken, /ग्राहकाचे नाव/);
+  finish();
+  machine.handleTranscript('रमेश कुमारच्या नावावर');
+  assert.match(spoken, /2500 रुपये.*रमेश कुमार.*नोंद करू का/u);
+  assert.equal(saved.length, 0);
+  finish();
+  machine.handleTranscript('हो, नोंद करा');
+  await Promise.resolve();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].amount, 2500);
+  assert.equal(saved[0].partyName, 'रमेश कुमार');
+  assert.match(spoken, /नोंद झाली/);
+});

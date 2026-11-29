@@ -61,7 +61,7 @@ function containsAnyDevanagari(text: string, keywords: string[]): boolean {
 
 function detectTransactionType(text: string): TransactionType | null {
   const repayment = TYPE_KEYWORDS.find(({ type }) => type === 'udhaar_repaid')!;
-  const candidates = /(?:\budhaa?r\b|उधार|\brepaid\b|\bpaid back\b)/u.test(text)
+  const candidates = /(?:\budhaa?r\b|उधार|उधारी|\brepaid\b|\bpaid back\b)/u.test(text)
     ? [repayment, ...TYPE_KEYWORDS] : TYPE_KEYWORDS;
   for (const { type, keywords } of candidates) {
     // Use includes for Devanagari (word boundaries don't work), regex for Roman
@@ -98,6 +98,7 @@ function hasQueryWord(text: string): boolean {
  */
 function extractPartyName(text: string): string | undefined {
   const match = text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:ko|ne|se|ke naam par|को|ने|से|के नाम पर)(?=$|[\s।,.?!])/u)
+    ?? text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+?) ?च्या नावावर(?=$|[\s।,.?!])/u)
     ?? text.match(/^((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:repaid|paid back)(?: |$)/u);
   if (!match) return undefined;
   const words = match[1].split(' ');

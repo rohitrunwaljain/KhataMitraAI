@@ -213,3 +213,20 @@ describe('Regression: Missing party name template', () => {
     assert.ok(resp.text.includes('udhaar'), 'should mention udhaar');
   });
 });
+
+it('asks for a repeat when Chrome gives a time-like number transcript', () => {
+  assert.equal(parseCommand('5:3000 रुपये की बिक्री').transaction?.amountAmbiguous, true);
+  assert.equal(parseCommand('५:३००० रुपये').correctionAmbiguous, true);
+});
+
+it('parses Marathi numbers with transaction vocabulary', () => {
+  for (const [transcript, type, amount] of [
+    ['आज साडे पाच हजार रुपये विक्री झाली', 'sale', 5500],
+    ['आज दीड हजार रुपये खरेदी केली', 'purchase', 1500],
+    ['पाचशे रुपये उधारी परत मिळाली', 'udhaar_repaid', 500],
+  ] as const) {
+    const result = parseCommand(transcript);
+    assert.equal(result.transaction?.type, type);
+    assert.equal(result.transaction?.amount, amount);
+  }
+});

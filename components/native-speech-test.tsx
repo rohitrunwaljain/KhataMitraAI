@@ -20,6 +20,7 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
   const [final, setFinal] = useState('');
   const [error, setError] = useState('');
   const [duration, setDuration] = useState<number | null>(null);
+  const [timings, setTimings] = useState<Record<string, number>>({});
   const session = useRef<NativeRecognition | null>(null);
 
   useEffect(() => () => {
@@ -35,6 +36,7 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
     setFinal('');
     setError('');
     setDuration(null);
+    setTimings({});
     if (!Recognition) {
       setError('Speech recognition is unavailable in this browser.');
       return;
@@ -47,16 +49,42 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
       recognition.lang = locale;
       recognition.continuous = false;
       recognition.interimResults = true;
+      recognition.maxAlternatives = 5;
       setActive(true);
       onActiveChange(true);
       setStatus('Starting…');
       const current = () => session.current === recognition;
-      recognition.onstart = () => { if (current()) setStatus('Listening…'); };
+      let speechStartAt: number | undefined;
+      let speechEndAt: number | undefined;
+      let interimReceived = false;
+      let finalReceived = false;
+      const time = (label: string, from?: number) => {
+        if (from === undefined) return;
+        const ms = Math.round(performance.now() - from);
+        setTimings((previous) => ({ ...previous, [label]: ms }));
+      };
+      recognition.onstart = () => {
+        if (!current()) return;
+        time('Start → ready', startedAt);
+        setStatus('Listening…');
+      };
+      recognition.onspeechstart = () => { if (current()) speechStartAt = performance.now(); };
+      recognition.onspeechend = () => { if (current()) speechEndAt = performance.now(); };
       recognition.onresult = ({ results }) => {
         if (!current()) return;
         const segments = Array.from(results);
-        setInterim(segments.filter((result) => !result.isFinal).map((result) => result[0]?.transcript ?? '').join(' '));
-        setFinal(segments.filter((result) => result.isFinal).map((result) => result[0]?.transcript ?? '').join(' '));
+        const interimText = segments.filter((result) => !result.isFinal).map((result) => result[0]?.transcript ?? '').join(' ');
+        const finalText = segments.filter((result) => result.isFinal).map((result) => result[0]?.transcript ?? '').join(' ');
+        if (interimText && !interimReceived) {
+          interimReceived = true;
+          time('Speech start → first interim', speechStartAt);
+        }
+        if (finalText && !finalReceived) {
+          finalReceived = true;
+          time('Speech end → final result', speechEndAt);
+        }
+        setInterim(interimText);
+        setFinal(finalText);
       };
       recognition.onerror = (event) => {
         if (current()) setError([event.error, event.message].filter(Boolean).join(' — '));
@@ -111,6 +139,9 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
           <p className="whitespace-pre-wrap break-words"><strong>Live interim</strong> {interim || '—'}</p>
           <p className="whitespace-pre-wrap break-words"><strong>Final transcript</strong> {final || '—'}</p>
           <p><strong>Duration</strong> {duration == null ? '—' : `${(duration / 1000).toFixed(2)} s`}</p>
+          {Object.entries(timings).map(([label, ms]) => (
+            <p key={label}><strong>{label}</strong> {ms} ms</p>
+          ))}
           <p><strong>Browser error</strong> {error || '—'}</p>
         </div>
       </details>

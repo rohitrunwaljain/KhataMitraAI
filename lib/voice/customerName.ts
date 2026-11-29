@@ -6,5 +6,6 @@ export function normalizeNameText(text: string): string {
 }
 
 export function stripNamePhrase(text: string): string {
-  return text.replace(/[,;:]? (?:ke|के) (?:naam|नाम) (?:par|pe|पर|पे)(?: (?:likho|लिखो))?$/iu, '');
+  return text.replace(/[,;:]? (?:ke|के) (?:naam|नाम) (?:par|pe|पर|पे)(?: (?:likho|लिखो))?$/iu, '')
+    .replace(/च्या नावावर$/u, '').trim();
 }

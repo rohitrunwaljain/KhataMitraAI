@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   Mic, MicOff, Check, X, AlertCircle, Loader2, Volume2, Pencil,
   Bug, ChevronDown, ChevronUp, Send, User, HelpCircle, RotateCcw,
@@ -10,12 +10,13 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { TRANSACTION_TYPE_LABELS } from '@/lib/types';
-import type { VoiceState, VoiceActions } from '@/hooks/use-voice';
+import type { VoiceState, VoiceActions, LiveTranscript } from '@/hooks/use-voice';
 import type { PendingTransaction, DebugInfo } from '@/lib/voice/conversation';
 
 interface VoiceAssistantProps {
   state: VoiceState;
   actions: VoiceActions;
+  liveTranscript: LiveTranscript;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -91,6 +92,9 @@ function RecognitionDebugRows({ debug }: { debug?: Omit<DebugInfo, 'history'> | 
       <DebugRow label="Last duration" value={debug?.recognitionDurationMs == null ? undefined : `${debug.recognitionDurationMs} ms`} />
       <DebugRow label="Termination" value={debug?.terminationReason} />
       <DebugRow label="Retry reason" value={debug?.retryReason} />
+      {Object.entries(debug?.timings ?? {}).map(([label, ms]) => (
+        <DebugRow key={label} label={label} value={`${ms} ms`} />
+      ))}
     </>
   );
 }
@@ -456,7 +460,18 @@ function PendingCard({
 
 /* ─── Main VoiceAssistant ──────────────────────────────────── */
 
-export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
+function Transcript({ store }: { store: LiveTranscript }) {
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  useLayoutEffect(() => { snapshot.onCommit?.(); }, [snapshot]);
+  if (!snapshot.text) return null;
+  return (
+    <div className="max-w-md text-center px-4">
+      <p className="text-sm text-foreground/80 italic">&ldquo;{snapshot.text}&rdquo;</p>
+    </div>
+  );
+}
+
+export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistantProps) {
   const isListening = state.micActive;
   const isProcessing = state.state === 'processing';
   const isSpeaking = state.state === 'speaking';
@@ -544,13 +559,7 @@ export function VoiceAssistant({ state, actions }: VoiceAssistantProps) {
       </button>
 
       {/* Live transcript — below mic, above response */}
-      {state.transcript && (isListening || isProcessing) && (
-        <div className="max-w-md text-center px-4 animate-fade-in">
-          <p className="text-sm text-foreground/80 italic">
-            &ldquo;{state.transcript}&rdquo;
-          </p>
-        </div>
-      )}
+      <Transcript store={liveTranscript} />
 
       {state.timedOut && (
         <p className="text-xs text-muted-foreground">Listening paused. Tap the mic to continue.</p>

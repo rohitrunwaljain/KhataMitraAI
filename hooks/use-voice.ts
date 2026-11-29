@@ -19,6 +19,25 @@ const CAPTURE_WATCHDOG = 45000;
 const MAX_RESTARTS = 4;
 const POST_SPEECH_DELAY = 250;
 
+function createLiveTranscript() {
+  let snapshot = { text: '', onCommit: undefined as (() => void) | undefined };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    publish(text: string, onCommit?: () => void) {
+      if (text === snapshot.text) return;
+      snapshot = { text, onCommit };
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+
+export type LiveTranscript = ReturnType<typeof createLiveTranscript>;
+
 export interface VoiceState {
   state: ConversationState;
   transcript: string;
@@ -56,8 +75,9 @@ export function useVoice(
   onSave: ConversationConfig['onSave'],
   onQuery: ConversationConfig['onQuery'],
   knownNames?: readonly string[],
-): { state: VoiceState; actions: VoiceActions } {
+): { state: VoiceState; actions: VoiceActions; liveTranscript: LiveTranscript } {
   const [state, setState] = useState(initialState);
+  const [liveTranscript] = useState(createLiveTranscript);
   const latest = useRef({ settings, onSave, onQuery, knownNames });
   useEffect(() => {
     latest.current = { settings, onSave, onQuery, knownNames };
@@ -73,6 +93,7 @@ export function useVoice(
     const speaker = new VoiceSpeaker();
     let mounted = true;
     let turn = 0;
+    let transcriptTurn = 0;
     let windowOpen = false;
     let handsFree = false;
     let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -82,6 +103,11 @@ export function useVoice(
       : (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
     const mobile = uaData?.mobile === true || /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
     const desktopChrome = !mobile && /\bChrome\//.test(ua) && !/\b(?:Edg|OPR)\//.test(ua);
+    let synthesisEndedAt: number | undefined;
+    let interpretedAt: number | undefined;
+    const timing = (label: string, start?: number, notify = true) => {
+      if (start !== undefined) machine.recordTiming(label, Math.round(performance.now() - start), notify);
+    };
     let endAttempt: ((reason: string) => void) | undefined;
     const language = () => ({
       hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN',
@@ -102,6 +128,20 @@ export function useVoice(
     function listen(afterSpeech = false) {
       stopInput();
       const session = turn;
+      transcriptTurn = session;
+      interpretedAt = undefined;
+      const listenRequestedAt = performance.now();
+      const previousSynthesisEnd = afterSpeech ? synthesisEndedAt : undefined;
+      let speechStartAt: number | undefined;
+      let speechEndAt: number | undefined;
+      let resultAt: number | undefined;
+      let sawInterim = false;
+      const markReady = () => {
+        if (ready) return;
+        timing('Listen request → ready', listenRequestedAt);
+        timing('Mitra finished → ready', previousSynthesisEnd);
+      };
+      liveTranscript.publish('');
       const recognitionLanguage = language();
       const nameTurn = machine.getState() === 'awaiting_name';
       const amountTurn = machine.isAwaitingAmount();
@@ -156,10 +196,20 @@ export function useVoice(
 
       const handleFinal = (text: string, alternatives?: string[], raw = text) => {
         if (!current() || (!ready && !desktopChrome)) return;
+        if (!desktopChrome) {
+          timing('Speech end → final result', speechEndAt, false);
+          machine.markFinalReceived();
+        }
         stopInput(desktopChrome ? 'Browser ended with a final transcript' : 'Final transcript accepted from browser');
         machine.updateDebug({ rawTranscript: raw, alternatives, outcome: 'Final transcript received' });
         log('final-result');
-        setState((prev) => ({ ...prev, transcript: text }));
+        if (!desktopChrome) {
+          const finalReceivedAt = resultAt;
+          liveTranscript.publish(raw, () => {
+            if (mounted && transcriptTurn === session) timing('Result → transcript committed', finalReceivedAt, false);
+          });
+        }
+        interpretedAt = undefined;
         if (!machine.handleTranscript(text, alternatives, raw) && handsFree) listen(true);
       };
 
@@ -175,19 +225,33 @@ export function useVoice(
       };
 
       const showInterim = (text: string) => {
-        machine.updateDebug({ interimTranscript: text });
-        setState((prev) => ({ ...prev, transcript: text }));
+        if (!sawInterim) {
+          timing('Speech start → first interim', speechStartAt, false);
+          sawInterim = true;
+        }
+        machine.updateDebug({ interimTranscript: text }, false);
+        const receivedAt = resultAt;
+        liveTranscript.publish(text, () => {
+          if (current()) timing('Result → transcript committed', receivedAt, false);
+        });
       };
 
       const recordActivity = (event: string) => {
-        if (event === 'result-event') machine.updateDebug({ resultEventCount: ++resultEventCount });
-        else log(event);
+        if (event === 'result-event') {
+          resultAt = performance.now();
+          machine.updateDebug({ resultEventCount: ++resultEventCount }, false);
+        } else {
+          if (event === 'speech-start') speechStartAt = performance.now();
+          if (event === 'speech-end') speechEndAt = performance.now();
+          log(event);
+        }
       };
 
       if (desktopChrome) {
         const startDesktop = () => {
           if (!current()) return;
           beginAttempt();
+          schedule('capture-watchdog', CAPTURE_WATCHDOG);
           // Chrome owns the session endpoint. Never parse an interim or start
           // synthesis while the browser still has the microphone session open.
           let final: Parameters<typeof handleFinal> | undefined;
@@ -195,6 +259,12 @@ export function useVoice(
           const bufferFinal = (...result: Parameters<typeof handleFinal>) => {
             if (!current() || final) return;
             final = result;
+            const finalReceivedAt = resultAt;
+            timing('Speech end → final result', speechEndAt, false);
+            machine.markFinalReceived();
+            liveTranscript.publish(result[2] ?? result[0], () => {
+              if (mounted && transcriptTurn === session) timing('Result → transcript committed', finalReceivedAt, false);
+            });
             machine.updateDebug({
               rawTranscript: result[2] ?? result[0], alternatives: result[1],
               outcome: 'Final transcript received; waiting for browser end',
@@ -203,6 +273,7 @@ export function useVoice(
           recognizer.start({
             onStart: () => {
               if (!current()) return;
+              markReady();
               ready = true;
               log('recognition-started');
               setState((prev) => ({ ...prev, micActive: true, activating: false }));
@@ -245,6 +316,7 @@ export function useVoice(
           onStart: () => {
             if (!current()) return;
             if (!ready && phase === 'waiting') schedule('response-timeout', RESPONSE_WINDOW);
+            markReady();
             ready = true;
             log('recognition-started');
             setState((prev) => ({ ...prev, micActive: true, activating: false }));
@@ -303,24 +375,32 @@ export function useVoice(
     }
 
     const machine = new ConversationMachine({
+      getLanguage: () => latest.current.settings.language,
+      onInterpreted: () => { interpretedAt = performance.now(); },
       getKnownNames: () => latest.current.knownNames ?? [],
       onSave: (tx) => latest.current.onSave(tx),
       onQuery: (query) => latest.current.onQuery(query),
       onResumeListening: () => { if (mounted && handsFree) listen(true); },
       onSpeak: (text, onEnd) => {
         stopInput();
+        const responseInterpretedAt = interpretedAt;
+        interpretedAt = undefined;
         const options = latest.current.settings;
         speaker.speak(text, {
-          onStart: () => log('synthesis-started'),
+          onStart: () => {
+            timing('Interpretation → spoken response', responseInterpretedAt);
+            log('synthesis-started');
+          },
           onEnd: () => {
             if (!mounted) return;
+            synthesisEndedAt = performance.now();
             log('synthesis-ended');
             onEnd();
           },
           onError: (error) => { if (mounted) log('synthesis-error: ' + error); },
         }, {
           rate: options.voiceRate, pitch: options.voicePitch, volume: options.voiceVolume,
-          lang: 'hi-IN', voiceId: options.voiceId,
+          lang: options.language === 'mr' ? 'mr-IN' : 'hi-IN', voiceId: options.voiceId,
         });
       },
     });
@@ -379,6 +459,7 @@ export function useVoice(
         stopInput();
         speaker.stop();
         machine.reset();
+        liveTranscript.publish('');
         setState((prev) => ({ ...initialState, supported: prev.supported, ttsSupported: prev.ttsSupported }));
       },
     };
@@ -390,7 +471,7 @@ export function useVoice(
       speaker.stop();
       machine.dispose();
     };
-  }, []);
+  }, [liveTranscript]);
 
-  return { state, actions: actionsRef.current };
+  return { state, actions: actionsRef.current, liveTranscript };
 }

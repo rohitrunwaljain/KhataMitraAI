@@ -220,15 +220,15 @@ const FRACTIONAL_RULES: FractionalRule[] = [
 // ─── Devanagari number words (digits 0–100 spoken) ─────────────────────────
 
 const DEVANAGARI_NUMBER_WORDS: Record<string, number> = {
-  'शून्य': 0, 'एक': 1, 'दो': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाँच': 5,
-  'छह': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'दस': 10,
+  'शून्य': 0, 'एक': 1, 'दो': 2, 'दोन': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाच': 5, 'पाँच': 5,
+  'छह': 6, 'सहा': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'नऊ': 9, 'दस': 10,
   'ग्यारह': 11, 'बारह': 12, 'तेरह': 13, 'चौदह': 14, 'पंद्रह': 15,
   'सोलह': 16, 'सत्रह': 17, 'अठारह': 18, 'उन्नीस': 19, 'बीस': 20,
-  'पच्चीस': 25, 'पचपन': 55, 'तीस': 30, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
+  'पच्चीस': 25, 'पंचवीस': 25, 'पचपन': 55, 'पंचावन्न': 55, 'तीस': 30, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60,
 };
 
 const DEVANAGARI_MULTIPLIERS: Record<string, number> = {
-  'हज़ार': 1000, 'हजार': 1000,
+  'शे': 100, 'कोटी': 10000000, 'हज़ार': 1000, 'हजार': 1000,
   'लाख': 100000, 'करोड़': 10000000, 'करोड': 10000000,
 };
 
@@ -254,6 +254,11 @@ export function normalizeAmountText(text: string): string {
     .replace(/[\u093C\u200B-\u200D\uFEFF]/gu, '')
     .replace(/\d+(?:,\d+)+/g, (number) =>
       /^\d{1,3}(?:(?:,\d{2})*,\d{3}|(?:,\d{3})+)$/.test(number) ? number.replace(/,/g, '') : number);
+  // Marathi also writes hundreds as a single word, such as पाचशे.
+  s = s.replace(/[\p{L}\p{M}]+शे(?![\p{L}\p{M}])/gu, (word) => {
+    const prefix = word.slice(0, -2);
+    return lookupNumberWord(prefix) === null ? word : `${prefix} शे`;
+  });
   s = s.match(/\d+(?:\.\d+)?|[\p{L}\p{M}]+/gu)?.join(' ') ?? '';
   // "and" as a connector: "two thousand and five hundred"
   s = s.replace(/\band\b/g, ' ');
