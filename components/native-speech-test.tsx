@@ -21,6 +21,13 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
   const [error, setError] = useState('');
   const [duration, setDuration] = useState<number | null>(null);
   const [timings, setTimings] = useState<Record<string, number>>({});
+  const [sample, setSample] = useState('');
+  const [stimulus, setStimulus] = useState('');
+  const [device, setDevice] = useState('');
+  const [benchmarkResult, setBenchmarkResult] = useState<{
+    transcript: string | null; firstInterimMs?: number; finalMs?: number; postSpeechFinalMs?: number;
+    locale: string; error?: string; alternatives?: { transcript: string; confidence?: number }[][];
+  } | null>(null);
   const session = useRef<NativeRecognition | null>(null);
 
   useEffect(() => () => {
@@ -37,6 +44,7 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
     setError('');
     setDuration(null);
     setTimings({});
+    setBenchmarkResult(null);
     if (!Recognition) {
       setError('Speech recognition is unavailable in this browser.');
       return;
@@ -58,6 +66,13 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
       let speechEndAt: number | undefined;
       let interimReceived = false;
       let finalReceived = false;
+      let firstInterimAt: number | undefined;
+      let lastFinalAt: number | undefined;
+      let lastFinal = '';
+      let alternatives: NonNullable<typeof benchmarkResult>['alternatives'];
+      let browserError: string | undefined;
+      const elapsed = (end?: number, start?: number) =>
+        start !== undefined && end !== undefined && end >= start ? Math.round(end - start) : undefined;
       const time = (label: string, from?: number) => {
         if (from === undefined) return;
         const ms = Math.round(performance.now() - from);
@@ -77,22 +92,39 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
         const finalText = segments.filter((result) => result.isFinal).map((result) => result[0]?.transcript ?? '').join(' ');
         if (interimText && !interimReceived) {
           interimReceived = true;
+          firstInterimAt = performance.now();
           time('Speech start → first interim', speechStartAt);
         }
         if (finalText && !finalReceived) {
           finalReceived = true;
           time('Speech end → final result', speechEndAt);
         }
+        if (finalText.trim() && lastFinal !== finalText) {
+          lastFinal = finalText;
+          lastFinalAt = performance.now();
+          alternatives = segments.filter((result) => result.isFinal).map((result) =>
+            Array.from(result, ({ transcript, confidence }) => ({
+              transcript, confidence: Number.isFinite(confidence) ? confidence : undefined,
+            })));
+        }
         setInterim(interimText);
         setFinal(finalText);
       };
       recognition.onerror = (event) => {
-        if (current()) setError([event.error, event.message].filter(Boolean).join(' — '));
+        if (!current()) return;
+        browserError = event.error;
+        setError([event.error, event.message].filter(Boolean).join(' — '));
       };
       recognition.onend = () => {
         if (!current()) return;
         session.current = null;
         setDuration(performance.now() - startedAt);
+        setBenchmarkResult({
+          locale, transcript: lastFinal || null, error: browserError, alternatives,
+          firstInterimMs: elapsed(firstInterimAt, speechStartAt),
+          finalMs: elapsed(lastFinalAt, speechStartAt),
+          postSpeechFinalMs: elapsed(lastFinalAt, speechEndAt),
+        });
         setStatus('Ended');
         setActive(false);
         onActiveChange(false);
@@ -102,6 +134,7 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
       session.current = null;
       setDuration(performance.now() - startedAt);
       setError(error instanceof Error ? error.message : 'Recognition could not start.');
+      setBenchmarkResult({ locale, transcript: null, error: 'start-failed' });
       setStatus('Ended');
       setActive(false);
       onActiveChange(false);
@@ -143,6 +176,22 @@ export function NativeSpeechTest({ blocked, onActiveChange }: Props) {
             <p key={label}><strong>{label}</strong> {ms} ms</p>
           ))}
           <p><strong>Browser error</strong> {error || '—'}</p>
+          {benchmarkResult && (
+            <details>
+              <summary className="cursor-pointer">Export benchmark result</summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <label>Stimulus ID <input className="border px-1" value={stimulus} onChange={(event) => setStimulus(event.target.value)} /></label>
+                <label>Sample ID <input className="border px-1" value={sample} onChange={(event) => setSample(event.target.value)} /></label>
+                <label>Device and browser <input className="border px-1" value={device} onChange={(event) => setDevice(event.target.value)} /></label>
+                {stimulus.trim() && sample.trim() && device.trim() && (
+                  <textarea className="w-full border p-2 font-mono text-xs" rows={4} readOnly aria-label="Benchmark JSON line"
+                    value={JSON.stringify({ engine: `web-speech/${benchmarkResult.locale}`, device: device.trim(),
+                      stimulus: stimulus.trim(), sample: sample.trim(), ...benchmarkResult })}
+                  />
+                )}
+              </div>
+            </details>
+          )}
         </div>
       </details>
     </Card>
