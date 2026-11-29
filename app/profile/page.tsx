@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { isSpeechRecognitionSupported } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker, isSpeechSynthesisSupported, type VoiceInfo } from '@/lib/voice/speechSynthesis';
 import { getPartyNames } from '@/lib/calculations';
+import { SpeechEngineSettings } from '@/components/speech-engine-settings';
 import { SarvamSpeechTest } from '@/components/sarvam-speech-test';
 import { NativeSpeechTest } from '@/components/native-speech-test';
 import { IndianAmountTest } from '@/components/indian-amount-test';
@@ -258,6 +259,8 @@ export default function ProfilePage() {
               </div>
             </div>
           </Card>
+
+          <SpeechEngineSettings engine={settings.speechEngine ?? 'auto'} onChange={(speechEngine) => void update({ speechEngine })} />
 
           <CustomerNameTest
             knownNames={getPartyNames(transactions)}

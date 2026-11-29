@@ -51,3 +51,11 @@ Open **Profile → Sarvam Speech Recognition Test**, optionally check **Compare 
 To score a comparison, put each mode's raw transcript in its own JSONL row with a distinct engine label and the same sample ID. Use `null` for failed attempts. Keep the server duration separately from live speech latency. Enter timing fields in the scorer only if you measured from the required speech landmarks.
 
 [Sarvam REST reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) · [Hostinger Node.js deployment settings](https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/)
+
+## Main Sarvam voice flow
+
+On the preview branch, open **Profile → Speech Recognition Engine**, select **Auto** or **Sarvam AI**, and connect with the existing diagnostic access token. This authorizes the current browser tab. Use **Browser Speech Recognition** to force the key-free engine. No API key is entered in the browser.
+
+Return to **App** and tap the mic once. After speech begins, about 650 ms of quiet ends the recording. The screen shows **Understanding** during the REST request. Recording resumes after Mitra finishes a response that expects a reply. On provider failure, the conversation switches to browser recognition and asks you to repeat the current reply. The draft stays in place. App turns use verbatim only and share the existing protected request budget.
+
+Try `Ramesh Kumar ke naam par dhai hazaar rupaye udhaar diye`. Check that the draft shows Udhaar Given, Ramesh Kumar and ₹2,500. Say `Nahi, teen hazaar paanch sau`, then confirm and verify a single ₹3,500 entry. Repeat on desktop Chrome and Android Chrome, including with a pause, a quiet speaker and shop noise. Ask for the daily summary. In Voice Debug, record **Speech end → spoken response** as well as **Sarvam server round trip**. The first includes endpointing, upload, interpretation and the start of browser speech synthesis.

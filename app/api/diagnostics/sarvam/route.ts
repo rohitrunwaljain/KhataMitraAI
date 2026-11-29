@@ -21,10 +21,12 @@ function localDevelopment(request: Request) {
 }
 
 export function GET(request: Request) {
-  const requiresToken = Boolean(process.env.SARVAM_DIAGNOSTIC_TOKEN?.trim()) || !localDevelopment(request);
+  const token = process.env.SARVAM_DIAGNOSTIC_TOKEN?.trim() ?? '';
+  const requiresToken = Boolean(token) || !localDevelopment(request);
+  const configured = Boolean(process.env.SARVAM_API_KEY?.trim() && (!requiresToken || token));
   return reply({
-    configured: Boolean(process.env.SARVAM_API_KEY?.trim() &&
-      (!requiresToken || process.env.SARVAM_DIAGNOSTIC_TOKEN?.trim())),
+    configured,
+    authorized: configured && authorized(request, token),
     requiresToken,
   });
 }
@@ -60,12 +62,12 @@ async function readClip(request: Request, type: string) {
 
 type Mode = 'verbatim' | 'transcribe';
 
-async function transcribe(key: string, clip: Blob, extension: string, mode: Mode) {
+async function transcribe(key: string, clip: Blob, extension: string, mode: Mode, locale: string) {
   const form = new FormData();
   form.set('file', clip, `clip.${extension}`);
   form.set('model', 'saaras:v4');
   form.set('mode', mode);
-  form.set('language_code', 'hi-IN');
+  form.set('language_code', locale);
   const started = performance.now();
   try {
     const response = await fetch(endpoint, {
@@ -114,11 +116,15 @@ export async function POST(request: Request) {
 
   const clip = await readClip(request, type).catch(() => null);
   if (!clip) return reply({ error: 'Record a nonempty clip under 2 MB.' }, 400);
-  const modes: Mode[] = request.headers.get('x-sarvam-compare') === '1' ? ['verbatim', 'transcribe'] : ['verbatim'];
+  const conversation = request.headers.get('x-sarvam-purpose') === 'conversation';
+  const locale = conversation ? request.headers.get('x-sarvam-locale') ?? 'hi-IN' : 'hi-IN';
+  if (!['hi-IN', 'mr-IN', 'en-IN'].includes(locale)) return reply({ error: 'Unsupported recognition language.' }, 400);
+  const modes: Mode[] = !conversation && request.headers.get('x-sarvam-compare') === '1'
+    ? ['verbatim', 'transcribe'] : ['verbatim'];
   const now = Date.now();
   while (budgets.length && now - budgets[0] >= 60000) budgets.shift();
   if (budgets.length + modes.length > 12) return reply({ error: 'Diagnostic limit reached. Retry in one minute.' }, 429);
   budgets.push(...modes.map(() => now));
 
-  return reply({ results: await Promise.all(modes.map((mode) => transcribe(key, clip, extension, mode))) });
+  return reply({ results: await Promise.all(modes.map((mode) => transcribe(key, clip, extension, mode, locale))) });
 }
