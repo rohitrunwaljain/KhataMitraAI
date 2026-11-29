@@ -311,3 +311,34 @@ it('defaults ordinary Udhaar commands and keeps repayment and borrowing distinct
   }
   assert.equal(parseCommand('2500 rupaye udhaar pe kharidi').intent, 'clarify_type');
 });
+
+it('recognizes amount-free categories and complete transaction commands in Hindi and Hinglish', () => {
+  for (const [type, labels, commands] of [
+    ['sale', ['Sales', 'बिक्री'], ['Aaj 3000 rupaye ki bikri hui', 'आज 3000 रुपए की सेल हुई']],
+    ['purchase', ['Purchase', 'खरीदी'], ['Aaj 3000 rupaye ki kharidi hui', 'आज 3000 रुपए की परचेज हुई']],
+    ['expense', ['Expense', 'खर्च'], ['Aaj 3000 rupaye kharcha hua', 'आज 3000 रुपए का एक्सपेंस हुआ']],
+    ['receipt', ['Receipt entry', 'रिसीट एंट्री'], ['Aaj 3000 rupaye advance mile', 'आज 3000 रुपए एडवांस मिले']],
+    ['supplier_payment', ['Supplier Payment', 'सप्लायर भुगतान'], ['Aaj supplier ko 3000 rupaye diye', 'आज सप्लायर को 3000 रुपए दिए']],
+    ['udhaar_given', ['Udhaar Given', 'उधार दिया'], ['Ramesh ko 3000 rupaye udhaar diye', 'रमेश के नाम पर 3000 रुपए का उधार']],
+    ['udhaar_repaid', ['Udhaar Repaid', 'उधार वापसी'], ['Ramesh se 3000 rupaye udhaar wapas mile', 'रमेश से 3000 रुपए उधार वापस मिले']],
+  ] as const) {
+    for (const label of labels) assert.equal(parseCommand(label).transaction?.type, type, label);
+    for (const command of commands) {
+      assert.equal(parseCommand(command).transaction?.type, type, command);
+      assert.equal(parseCommand(command).transaction?.amount, 3000, command);
+    }
+  }
+});
+
+it('recognizes receipt wording and preserves explicit credit repayment priority', () => {
+  for (const phrase of [
+    'Advance payment mila', 'Advance mila', 'Payment receive hua', 'Paise prapt hue', 'Rashi prapt hui',
+    'पेमेंट रिसीव हुआ', 'एडवांस पेमेंट मिला', 'अग्रिम भुगतान मिला', 'पैसे प्राप्त हुए', 'राशि प्राप्त हुई',
+  ]) assert.equal(parseCommand(`Aaj 3000 rupaye ${phrase}`).transaction?.type, 'receipt', phrase);
+  assert.equal(parseCommand('रमेश से 3000 रुपए उधार वापस मिले, पेमेंट रिसीव हुआ').transaction?.type, 'udhaar_repaid');
+  for (const phrase of ['Aaj 3000 payment', 'रमेश के नाम पर 3000 रुपए का पेमेंट']) {
+    const draft = parseCommand(phrase);
+    assert.equal(draft.intent, 'clarify_type');
+    assert.equal(draft.amount, 3000);
+  }
+});

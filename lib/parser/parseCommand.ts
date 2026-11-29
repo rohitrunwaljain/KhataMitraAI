@@ -230,7 +230,7 @@ export function parseCommand(text: string): ParseResult {
     'wapas mila', 'wapas mile', 'wapas mili', 'wapis mila', 'wapis mile', 'vapas mila',
     'wapas aaya', 'wapas aaye', 'wapas aayi', 'वापस मिला', 'वापस मिले', 'वापस मिली',
     'वापस आया', 'वापस आए', 'वापस आये', 'वापिस मिला', 'वापिस मिले', 'परत मिळाली', 'परत मिळाले',
-    'repaid', 'paid back', 'ki wapsi', 'ki wapasi', 'की वापसी', 'udhaar wapsi', 'udhar wapsi',
+    'repaid', 'paid back', 'ki wapsi', 'ki wapasi', 'की वापसी', 'udhaar wapsi', 'udhar wapsi', 'udhaar wapasi', 'उधार वापसी', 'उधारी वापसी',
   ]);
   const settlement = containsAny(normalized, [
     'wapas', 'wapis', 'vapas', 'वापस', 'वापिस', 'परत', 'wapsi', 'वापसी',
@@ -292,7 +292,8 @@ export function parseCommand(text: string): ParseResult {
     return { intent: 'correct', correctedAmount: amount, correctionAmbiguous: amountDetail?.ambiguous, raw };
   }
 
-  if (!isQuery && currency && amount && !isAmountReply(normalized)) {
+  const paymentUnspecified = containsAny(normalized, ['payment', 'advance', 'भुगतान', 'पेमेंट', 'एडवांस']);
+  if (!isQuery && (currency || paymentUnspecified) && amount && !isAmountReply(normalized)) {
     return { intent: 'clarify_type', ...financeDetails, raw };
   }
 

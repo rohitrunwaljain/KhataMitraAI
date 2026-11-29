@@ -636,3 +636,50 @@ test('an explicit borrowing transcript cannot become Udhaar Given through an alt
   machine.manualConfirm();
   assert.equal(saved.length, 0);
 });
+
+test('generic payment clarification keeps amount and party for all seven category replies', async () => {
+  for (const [label, type] of [
+    ['Sales', 'sale'], ['खरीदी', 'purchase'], ['Expense', 'expense'], ['रिसीट एंट्री', 'receipt'],
+    ['Supplier Payment', 'supplier_payment'], ['उधार दिया', 'udhaar_given'], ['उधार वापसी', 'udhaar_repaid'],
+  ] as const) {
+    const { machine, saved, finish, spoken } = conversation();
+    machine.handleTranscript('Ramesh ke naam par 3000 rupaye ka payment');
+    assert.match(spoken(), /कौन सा लेन-देन/);
+    finish();
+    assert.equal(machine.getState(), 'awaiting_type');
+    machine.handleTranscript(label);
+    assert.equal(machine.getPending()?.type, type, label);
+    assert.equal(machine.getPending()?.amount, 3000);
+    assert.equal(machine.getPending()?.partyName, 'Ramesh');
+    assert.equal(saved.length, 0);
+    finish();
+    assert.equal(machine.getState(), 'confirming');
+    machine.handleTranscript('haan');
+    machine.handleTranscript('haan');
+    await Promise.resolve();
+    assert.deepEqual(saved.map((entry) => [entry.type, entry.amount, entry.partyName]), [[type, 3000, 'Ramesh']]);
+  }
+});
+
+test('Receipt entry collects an amount and conflicting incoming payment types require clarification', () => {
+  const { machine, saved, finish } = conversation();
+  machine.handleTranscript('Receipt entry');
+  finish();
+  assert.equal(machine.getPending()?.type, 'receipt');
+  assert.equal(machine.getState(), 'awaiting_amount');
+  machine.handleTranscript('teen hazaar');
+  finish();
+  assert.equal(machine.getState(), 'confirming');
+  assert.equal(machine.getPending()?.amount, 3000);
+  assert.equal(saved.length, 0);
+  machine.reset();
+
+  machine.handleTranscript('3000 rupaye advance mila', ['3000 rupaye udhaar wapas mila']);
+  finish();
+  assert.equal(machine.getState(), 'awaiting_type');
+  machine.handleTranscript('Receipt');
+  finish();
+  assert.equal(machine.getPending()?.type, 'receipt');
+  assert.equal(machine.getPending()?.amount, 3000);
+  assert.equal(saved.length, 0);
+});
