@@ -33,14 +33,16 @@ The app will be available at http://localhost:3000
 
 No API keys or sign-in are required. The browser speech service may require an internet connection.
 
-### Option 2: Native Node.js (Hostinger / Local Development)
+### Option 2: Standalone Node.js (Production or Local Smoke Test)
 
 **Requirements:** Node.js 22 LTS, npm
 
 ```bash
 npm ci
 npm run build
-npm start
+cp -R public .next/standalone/
+cp -R .next/static .next/standalone/.next/
+HOSTNAME=127.0.0.1 PORT=3000 node .next/standalone/server.js
 ```
 
 The app will be available at http://localhost:3000
@@ -163,9 +165,8 @@ Manual entry is always available as a fallback for browsers without voice suppor
 ### Hostinger
 1. Connect this GitHub repository in Hostinger's deployment panel
 2. Set Node.js version to 22
-3. Build command: `npm run build`
-4. Start command: `npm start`
-5. Leave environment variables blank for key-free use, or configure the optional Sarvam variables above.
+3. Select the Next.js preset. For a custom standalone deployment, use the build and asset-copy commands in Option 2, then use `.next/standalone/server.js` as the Node entry point. On a host, use the platform's assigned port and bind to `0.0.0.0`.
+4. Leave environment variables blank for key-free use, or configure the optional Sarvam variables above.
 
 ### Docker
 ```bash

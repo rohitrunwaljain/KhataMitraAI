@@ -41,6 +41,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
   let browserStarts = 0;
   let posts = 0;
   let fail = false;
+  let available = true;
   let releaseStatus!: () => void;
   const spoken: Utterance[] = [];
   const saved: PendingTransaction[] = [];
@@ -113,7 +114,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     fetch: async (_url: string, init?: RequestInit) => {
       if (init?.method !== 'POST') {
         await new Promise<void>((resolve) => { releaseStatus = resolve; });
-        return Response.json({ available: true });
+        return Response.json({ available });
       }
       assert.equal(micOpen, 0);
       assert.equal(_url, '/api/speech/sarvam');
@@ -190,6 +191,18 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     assert.equal(browserStarts, 1);
     assert.match(voice.state.recognitionNotice ?? '', /Browser recognition/);
     assert.equal(saved.length, 1);
+
+    // A fresh key-free session must go directly to browser, with no paid POST.
+    act(() => { renderer?.unmount(); });
+    available = false;
+    await act(async () => { renderer = create(createElement(Harness)); });
+    await act(async () => voice.actions.toggleMic());
+    await act(async () => releaseStatus());
+    assert.equal(voice.state.activeEngine, 'browser');
+    assert.equal(voice.state.micActive, true);
+    assert.equal(browserStarts, 2);
+    assert.equal(posts, 5);
+    assert.equal(micOpen, 0);
   } finally {
     if (renderer) act(() => renderer?.unmount());
     for (const name of Object.keys(globals)) {
