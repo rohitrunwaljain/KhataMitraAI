@@ -1,7 +1,9 @@
+import { normalizeNameText, stripNamePhrase } from './customerName';
+
 export type NamePrompt = 'standalone' | 'phrase';
 
 function normalizeDiagnosticText(text: string): string {
-  return text.normalize('NFC').toLocaleLowerCase('en-IN')
+  return normalizeNameText(text).toLocaleLowerCase('en-IN')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
@@ -10,10 +12,7 @@ export function matchesExpectedName(
   expectedNames: readonly string[],
   prompt: NamePrompt,
 ): boolean {
-  let candidate = normalizeDiagnosticText(transcript);
-  if (prompt === 'phrase') {
-    const suffix = / (?:ke|के) (?:naam|नाम) (?:par|pe|पर|पे)$/u;
-    candidate = candidate.replace(suffix, '');
-  }
+  const candidate = normalizeDiagnosticText(prompt === 'phrase'
+    ? stripNamePhrase(normalizeNameText(transcript)) : transcript);
   return !!candidate && expectedNames.some((name) => normalizeDiagnosticText(name) === candidate);
 }

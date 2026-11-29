@@ -180,7 +180,11 @@ test('name replies accept standalone, full, and mixed-script Indian names', () =
   for (const [reply, expected] of [
     ['Ramesh', 'Ramesh'], ['Ramesh ke naam par', 'Ramesh'],
     ['Ramesh Kumar', 'Ramesh Kumar'], ['रमेश कुमार के नाम पर।', 'रमेश कुमार'],
-    ['Ramesh के naam पे', 'Ramesh'],
+    ['Ramesh के naam पे', 'Ramesh'], ['रमेश', 'रमेश'], ['राहुल।', 'राहुल'],
+    ['“रमेश कुमार, के नाम पर।”', 'रमेश कुमार'], ['साईं कुमार', 'साईं कुमार'],
+    ['सुरेश खर्चे', 'सुरेश खर्चे'], ['दानिश उधारी', 'दानिश उधारी'],
+    ['Meera Kar', 'Meera Kar'], ['Aditi', 'Aditi'], ['फ़ैज़ अली', 'फ़ैज़ अली'.normalize('NFC')],
+    ['श्री‍राम के नाम पर', 'श्रीराम'],
   ]) {
     const { machine, finish } = conversation();
     machine.handleTranscript('Aaj paanch hazaar udhaar diye');
@@ -224,4 +228,27 @@ test('two name timeouts preserve the draft and stop automatic retries', () => {
   assert.equal(machine.getPending()?.amount, 5000);
   machine.handleTextInput('रमेश कुमार');
   assert.equal(machine.getPending()?.partyName, 'रमेश कुमार');
+});
+
+test('name capture archives rejected and accepted turns with transitions', () => {
+  const { machine, finish } = conversation();
+  machine.beginListeningTurn(1, 'hi-IN');
+  machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+  finish();
+  machine.beginListeningTurn(2, 'hi-IN');
+  machine.handleTranscript('5000');
+  finish();
+  machine.beginListeningTurn(3, 'hi-IN');
+  machine.handleTranscript('रमेश कुमार');
+  finish();
+  machine.beginListeningTurn(4, 'hi-IN');
+  const [accepted, rejected] = machine.getLastDebug()?.history ?? [];
+  assert.equal(accepted.rawTranscript, 'रमेश कुमार');
+  assert.equal(accepted.startedState, 'awaiting_name');
+  assert.equal(accepted.state, 'confirming');
+  assert.match(accepted.outcome ?? '', /confirmation required/);
+  assert.ok(accepted.events?.some((event) => event.includes('state speaking → confirming')));
+  assert.equal(rejected.rawTranscript, '5000');
+  assert.equal(rejected.state, 'awaiting_name');
+  assert.match(rejected.outcome ?? '', /invalid name format/);
 });

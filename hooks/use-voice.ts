@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { VoiceRecognizer } from '@/lib/voice/speechRecognition';
+import { VoiceRecognizer, type RecognitionAlternative } from '@/lib/voice/speechRecognition';
 import { VoiceSpeaker } from '@/lib/voice/speechSynthesis';
 import {
   ConversationMachine,
@@ -94,13 +94,8 @@ export function useVoice(
       stopInput();
       const session = turn;
       const recognitionLanguage = language();
-      machine.updateDebug({
-        rawTranscript: '', interimTranscript: undefined, alternatives: undefined,
-        normalizedText: undefined, intent: undefined, parsedAmount: null,
-        detectedPartyName: undefined, recognitionError: undefined,
-        recognitionLanguage, recognitionTurn: session,
-      });
-      log(`listen-turn ${session} (${recognitionLanguage}, ${machine.getState()})`);
+      const nameTurn = machine.getState() === 'awaiting_name';
+      machine.beginListeningTurn(session, recognitionLanguage);
       let restarts = 0;
       let ready = false;
       let phase: 'waiting' | 'speaking' | 'finalizing' = 'waiting';
@@ -110,7 +105,8 @@ export function useVoice(
       const finish = (reason: string) => {
         if (!current()) return;
         stopInput();
-        const timedOut = ['response-timeout', 'final-result-timeout', 'capture-watchdog'].includes(reason);
+        const timedOut = ['response-timeout', 'final-result-timeout', 'capture-watchdog', 'name-no-final'].includes(reason);
+        machine.updateDebug({ outcome: reason === 'name-no-final' ? 'Browser ended without a final name' : reason });
         log(reason, timedOut ? undefined : reason);
         if (timedOut && machine.nameCaptureFailed()) return;
         handsFree = false;
@@ -142,6 +138,15 @@ export function useVoice(
         schedule('final-result-timeout', FINAL_RESULT_WINDOW);
       };
 
+      const handleFinal = (text: string, alternatives?: string[]) => {
+        if (!current() || !ready) return;
+        stopInput();
+        machine.updateDebug({ rawTranscript: text, alternatives, outcome: 'Final transcript received' });
+        log('final-result');
+        setState((prev) => ({ ...prev, transcript: text }));
+        if (!machine.handleTranscript(text, alternatives) && handsFree) listen(true);
+      };
+
       const start = () => {
         if (!current()) return;
         log('recognition-start-request');
@@ -167,14 +172,11 @@ export function useVoice(
             machine.updateDebug({ interimTranscript: text });
             setState((prev) => ({ ...prev, transcript: text }));
           },
-          onFinal: (text, alternatives) => {
-            if (!current() || !ready) return;
-            stopInput();
-            machine.updateDebug({ rawTranscript: text, alternatives, interimTranscript: undefined });
-            log('final-result');
-            setState((prev) => ({ ...prev, transcript: text }));
-            if (!machine.handleTranscript(text, alternatives) && handsFree) listen(true);
-          },
+          // The diagnostic path exposes the browser's raw hypotheses, including empty text.
+          ...(nameTurn ? {
+            onDiagnosticResult: (results: RecognitionAlternative[]) =>
+              handleFinal(results[0]?.transcript ?? '', results.map(({ transcript }) => transcript)),
+          } : { onFinal: handleFinal }),
           onEnd: () => recover('recognition-ended'),
           onError: (error) => {
             if (['no-speech', 'aborted', 'start-failed'].includes(error)) recover(error);
@@ -186,6 +188,10 @@ export function useVoice(
       const recover = (reason: string) => {
         if (!current()) return;
         log(reason);
+        if (nameTurn && phase !== 'waiting' && reason !== 'start-failed') {
+          finish('name-no-final');
+          return;
+        }
         if (restarts >= MAX_RESTARTS) {
           finish(reason === 'start-failed' ? reason : 'response-timeout');
           return;
@@ -195,7 +201,6 @@ export function useVoice(
           phase = 'waiting';
           schedule('response-timeout', RESPONSE_WINDOW);
         }
-        machine.updateDebug({ interimTranscript: undefined });
         log(`recognition-retry ${restarts}`);
         setState((prev) => ({ ...prev, micActive: false, activating: true }));
         retry = setTimeout(start, 250);

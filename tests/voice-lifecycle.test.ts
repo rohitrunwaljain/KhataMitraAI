@@ -107,13 +107,24 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     act(() => {
       second.onstart?.();
       context.mock.timers.tick(4000);
-      second.onerror?.({ error: 'no-speech' });
+      second.onspeechstart?.();
+      second.result(false, 'रमेश');
+      second.onspeechend?.();
+      second.onend?.();
+      context.mock.timers.tick(50);
+    });
+    assert.equal(recognitions.length, 2, 'a name turn with speech but no final ends the attempt');
+    assert.equal(voice.state.pendingTransaction?.partyName, undefined);
+    act(() => {
+      spoken[1].onend?.();
       context.mock.timers.tick(250);
     });
     assert.equal(recognitions.length, 3);
+    assert.equal(voice.state.debug?.history?.[0]?.interimTranscript, 'रमेश');
+    assert.equal(voice.state.debug?.history?.[0]?.outcome, 'Browser ended without a final name');
     act(() => {
       recognitions[2].onstart?.();
-      context.mock.timers.tick(6000);
+      context.mock.timers.tick(10100);
       recognitions[2].onspeechstart?.();
       recognitions[2].result(false, 'Ramesh');
     });
@@ -133,10 +144,10 @@ test('one tap requests recognition, retries within the spoken reply window, and 
     });
     assert.deepEqual(voice.state.debug?.alternatives, nameAlternatives);
     assert.equal(voice.state.debug?.rawTranscript, nameAlternatives[0]);
-    assert.equal(voice.state.debug?.interimTranscript, undefined);
+    assert.equal(voice.state.debug?.interimTranscript, 'Ramesh');
     assert.equal(voice.state.pendingTransaction?.partyName, 'Ramesh');
     act(() => {
-      spoken[1].onend?.();
+      spoken[2].onend?.();
       context.mock.timers.tick(250);
       recognitions[3].onstart?.();
       context.mock.timers.tick(12000);

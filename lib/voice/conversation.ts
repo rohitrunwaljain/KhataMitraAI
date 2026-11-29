@@ -13,6 +13,7 @@ import {
   saveFailure,
   type ResponseTemplate,
 } from '../i18n/responses';
+import { normalizeNameText, stripNamePhrase } from './customerName';
 import { normalize, parseCommand } from '../parser/parseCommand';
 
 /**
@@ -67,6 +68,9 @@ export interface DebugInfo {
   interimTranscript?: string;
   recognitionTurn?: number;
   recognitionLanguage?: string;
+  startedState?: ConversationState;
+  outcome?: string;
+  history?: readonly Omit<DebugInfo, 'history'>[];
   alternatives?: string[];
   normalizedText?: string;
   intent?: string;
@@ -110,13 +114,12 @@ const COMMAND_WORDS = new Set([
 ]);
 
 function extractStandaloneName(text: string): string | undefined {
-  const name = text.normalize('NFC').trim().replace(/\s+/gu, ' ').replace(/[।,.?!]+$/u, '')
-    .replace(/ (?:ke|के) (?:naam|नाम) (?:par|pe|पर|पे)(?: (?:likho|लिखो))?$/iu, '')
-    .replace(/ (?:ko|ne|se|को|ने|से)(?: (?:udhaa?r|उधार) (?:diya|diye|दिया|दिए))?$/iu, '');
+  const name = stripNamePhrase(normalizeNameText(text))
+    .replace(/ (?:ko|ne|se|को|ने|से)(?: (?:udhaa?r|उधार) (?:diya|diye|दिया|दिए))?$/iu, '').trim();
   const words = name.split(/\s+/);
-  if (words.length > 4 || words.some((word) =>
-    !/^\p{L}[\p{L}\p{M}'’-]*$/u.test(word) || COMMAND_WORDS.has(word.toLowerCase())
-      || /^(?:हाँ|हां|नहीं|नही|सेव|ठीक|मित्र|रुपये)$/u.test(word))) return undefined;
+  if (words.length > 4 || words.some((word) => !/^\p{L}[\p{L}\p{M}'’-]*$/u.test(word))) return undefined;
+  if (words.every((word) => COMMAND_WORDS.has(word.toLowerCase())
+    || /^(?:हाँ|हां|नहीं|नही|सेव|कर|करो|दो|ठीक|मित्र|रुपये|रुपए|उधार|हज़ार|हजार|लाख|करोड़|पैसे|बिक्री|खर्च)$/u.test(word))) return undefined;
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
@@ -158,8 +161,11 @@ export class ConversationMachine {
 
   private setState(state: ConversationState, partial?: Partial<ConversationEvent>): void {
     if (this.disposed) return;
+    const previous = this.state;
     this.state = state;
-    if (this.lastDebug) this.lastDebug = { ...this.lastDebug, state };
+    if (this.lastDebug && previous !== state) {
+      this.lastDebug = { ...this.lastDebug, state, events: this.appendDebugEvent(`state ${previous} → ${state}`) };
+    }
     this.emit({ state, nameOptions: this.nameOptions, debug: this.lastDebug ?? undefined, ...partial });
   }
 
@@ -182,7 +188,7 @@ export class ConversationMachine {
     const spoken = clean(this.lastSpokenText);
     const heard = clean(transcript);
     if (Date.now() >= this.echoGuardUntil || heard.length <= 3) return false;
-    if (spoken.includes(heard)) return true;
+    if (` ${spoken} `.includes(` ${heard} `)) return true;
     // A Hindi prompt can be transcribed in Roman Hindi or with the final vowel changed.
     const savePrompt = /(?:सेव कर दूँ|save kar doon)/iu.test(this.lastSpokenText);
     return savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard);
@@ -195,6 +201,7 @@ export class ConversationMachine {
       return true;
     }
     if (this.isEcho(transcript)) {
+      this.updateDebug({ outcome: 'Echo rejected' });
       this.log('echo-rejected');
       return false;
     }
@@ -219,6 +226,7 @@ export class ConversationMachine {
       detectedPartyName: primary.transaction?.partyName,
     });
     if (primary.intent === 'cancel') {
+      this.updateDebug({ outcome: 'Cancellation recognized' });
       this.manualCancel();
       return;
     }
@@ -237,12 +245,14 @@ export class ConversationMachine {
           else this.applyAmount(primary.correctedAmount!);
           break;
         }
+        this.updateDebug({ outcome: 'Amount correction ignored because there is no draft' });
         this.retry(unclear());
         break;
       case 'query':
         void this.handleQueryIntent(primary.query!);
         break;
       default:
+        this.updateDebug({ outcome: this.pending ? 'Reply did not match the pending entry' : 'No transaction detected' });
         this.retry(this.needsAmount ? missingAmount() : unclear());
     }
   }
@@ -253,26 +263,35 @@ export class ConversationMachine {
       intent: 'awaiting_name', detectedPartyName: undefined,
     });
     if (NAME_CANCEL.test(normalize(transcript))) {
+      this.updateDebug({ outcome: 'Cancellation recognized during name collection' });
       this.manualCancel();
       return;
     }
 
-    const candidate = (text: string) => {
-      if (this.isEcho(text) || NON_NAME_REPLY.test(normalize(text).replace(/[।,.!?]+$/u, ''))) return undefined;
-      const name = extractStandaloneName(text);
-      if (!name || NON_NAME_REPLY.test(name) || parseCommand(name).intent !== 'unknown') return undefined;
-      return name;
+    const inspect = (text: string) => {
+      const cleaned = normalizeNameText(text);
+      if (this.isEcho(text)) return { reason: 'prompt echo' };
+      if (NON_NAME_REPLY.test(cleaned)) return { reason: 'non-name reply' };
+      const name = extractStandaloneName(cleaned);
+      if (!name || NON_NAME_REPLY.test(name)) return { reason: 'invalid name format' };
+      return { name };
     };
-    const primary = candidate(transcript);
+    const primary = inspect(transcript);
     const options = new Map<string, string>();
     for (const text of [transcript, ...alternatives]) {
-      const name = candidate(text);
+      const { name } = inspect(text);
       if (name) options.set(normalize(name), name);
     }
-    if (primary && options.size === 1) {
-      this.applyName(primary);
+    if (primary.name && options.size === 1) {
+      this.updateDebug({ outcome: 'Name accepted; confirmation required' });
+      this.applyName(primary.name);
       return;
     }
+
+    const detail = primary.name ? 'conflicting alternatives' : primary.reason;
+    this.updateDebug({
+      outcome: options.size ? `Name selection required (${detail})` : `Name rejected (${detail})`,
+    });
 
     // The ledger can prioritize exact matches already present in the browser's
     // alternatives. A match never adds or selects a name on the user's behalf.
@@ -355,6 +374,7 @@ export class ConversationMachine {
     this.needsAmount = false;
     this.unclearCount = 0;
     this.clearNameCapture();
+    this.log('draft-cancelled');
     this.speak(cancelled(), 'idle');
   }
 
@@ -432,6 +452,24 @@ export class ConversationMachine {
     this.process(text);
   }
 
+  beginListeningTurn(turn: number, language: string): void {
+    const previous = this.lastDebug;
+    let history = previous?.history ?? [];
+    if (previous?.recognitionTurn !== undefined) {
+      const { history: earlier, ...completed } = previous;
+      history = [completed, ...(earlier ?? [])].slice(0, 8);
+    }
+    this.lastDebug = null;
+    this.updateDebug({
+      recognitionTurn: turn, recognitionLanguage: language, startedState: this.state, history,
+    });
+    this.log(`listen-turn ${turn} (${language}, ${this.state})`);
+  }
+
+  private appendDebugEvent(event: string): string[] {
+    return [...(this.lastDebug?.events ?? []).slice(-29), new Date().toISOString() + ' ' + event];
+  }
+
   updateDebug(partial: Partial<DebugInfo>): void {
     this.lastDebug = { rawTranscript: '', ...this.lastDebug, ...partial, state: this.state };
     this.emit({ state: this.state, debug: this.lastDebug });
@@ -439,7 +477,7 @@ export class ConversationMachine {
 
   log(event: string, recognitionError?: string): void {
     this.updateDebug({
-      events: [...(this.lastDebug?.events ?? []).slice(-29), new Date().toISOString() + ' ' + event],
+      events: this.appendDebugEvent(event),
       ...(recognitionError ? { recognitionError } : {}),
     });
   }

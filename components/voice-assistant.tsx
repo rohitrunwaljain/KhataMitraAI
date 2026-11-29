@@ -115,10 +115,35 @@ function DebugPanel({ debug, micActive }: { debug: DebugInfo | null; micActive: 
           <DebugRow label="Intent" value={debug?.intent} />
           <DebugRow label="Amount" value={debug?.parsedAmount != null ? `₹${debug.parsedAmount}` : null} />
           <DebugRow label="Party name" value={debug?.detectedPartyName} />
+          <DebugRow label="Turn started in" value={debug?.startedState} />
+          <DebugRow label="Outcome" value={debug?.outcome} />
           <DebugRow label="Conv state" value={debug?.state} />
           <DebugRow label="Mic active" value={micActive ? 'YES' : 'NO'} />
           <DebugRow label="Recog. error" value={debug?.recognitionError} />
           {debug?.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
+          {debug?.history && debug.history.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <h3 className="text-xs font-semibold">Previous listening turns</h3>
+              {debug.history.map((turn) => (
+                <details key={turn.recognitionTurn} className="rounded border p-2 text-xs">
+                  <summary className="cursor-pointer break-words">
+                    Turn {turn.recognitionTurn} · {turn.startedState} → {turn.state} · {turn.outcome ?? 'No final transcript'}
+                  </summary>
+                  <DebugRow label="Language" value={turn.recognitionLanguage} />
+                  <DebugRow label="Interim" value={turn.interimTranscript} />
+                  <DebugRow label="Raw transcript" value={turn.rawTranscript} />
+                  <DebugRow label="Intent" value={turn.intent} />
+                  <DebugRow label="Amount" value={turn.parsedAmount != null ? `₹${turn.parsedAmount}` : null} />
+                  <DebugRow label="Party name" value={turn.detectedPartyName} />
+                  <DebugRow label="Recog. error" value={turn.recognitionError} />
+                  {turn.alternatives?.map((text, index) => (
+                    <DebugRow key={index} label={`Alternative ${index + 1}`} value={text} />
+                  ))}
+                  {turn.events?.map((event, index) => <DebugRow key={index} label="Event" value={event} />)}
+                </details>
+              ))}
+            </div>
+          )}
         </Card>
       )}
     </div>
