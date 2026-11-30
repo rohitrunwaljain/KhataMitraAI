@@ -114,7 +114,6 @@ for (const desktop of [false, true]) {
       act(() => {
         first.result(true, 'haan');
         spoken[0].onend?.();
-        context.mock.timers.tick(250);
       });
       assert.equal(recognitions.length, 2);
       const second = recognitions[1];
@@ -137,7 +136,6 @@ for (const desktop of [false, true]) {
       assert.equal(voice.state.pendingTransaction?.partyName, undefined);
       act(() => {
         spoken[1].onend?.();
-        context.mock.timers.tick(250);
       });
       assert.equal(recognitions.length, 3);
       assert.equal(voice.state.debug?.history?.[0]?.interimTranscript, 'रमेश');
@@ -175,7 +173,6 @@ for (const desktop of [false, true]) {
       assert.equal(voice.state.pendingTransaction?.partyName, 'Ramesh');
       act(() => {
         spoken[2].onend?.();
-        context.mock.timers.tick(250);
         recognitions[3].onstart?.();
         recognitions[3].onspeechstart?.();
         recognitions[3].onspeechend?.();

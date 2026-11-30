@@ -44,6 +44,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
   let available = true;
   let releaseStatus!: () => void;
   const spoken: Utterance[] = [];
+  const microphoneReactivationMs: number[] = [];
   const saved: PendingTransaction[] = [];
   const queries: string[] = [];
   const transcripts = [
@@ -148,17 +149,22 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     await act(async () => { context.mock.timers.tick(55); });
   }
   async function resume() {
+    const endedAt = performance.now();
     await act(async () => {
       spoken.at(-1)?.onend?.();
-      context.mock.timers.tick(250);
+      for (let i = 0; i < 5; i++) await Promise.resolve();
     });
+    if (!['success', 'idle'].includes(voice.state.state)) {
+      assert.equal(voice.state.micActive, true, 'microphone is ready as soon as TTS onend completes');
+      assert.equal(micOpen, 1, 'the next short reply can be captured without another tap');
+      microphoneReactivationMs.push(performance.now() - endedAt);
+    }
   }
   try {
     await act(async () => { renderer = create(createElement(Harness)); });
-    await act(async () => voice.actions.toggleMic());
-    assert.equal(micOpen, 0);
-    assert.equal(browserStarts, 0, 'Auto waits for the initial server capability check');
     await act(async () => releaseStatus());
+    await act(async () => voice.actions.toggleMic());
+    assert.equal(micOpen, 1, 'Sarvam is ready before the user starts the session');
     await utterance();
     assert.equal(voice.state.pendingTransaction?.partyName, 'रमेश कुमार');
     assert.equal(voice.state.pendingTransaction?.type, 'udhaar_given');
@@ -176,6 +182,9 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     await resume();
     assert.equal(voice.state.state, 'success');
     assert.equal(micOpen, 0);
+    assert.ok(microphoneReactivationMs.length >= 2);
+    assert.ok(microphoneReactivationMs.every((latency) => latency < 250),
+      `mocked TTS-to-mic handoffs should not contain the old 250 ms wait: ${microphoneReactivationMs.join(', ')}`);
 
     await act(async () => voice.actions.toggleMic());
     await utterance();

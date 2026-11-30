@@ -18,7 +18,6 @@ const START_TIMEOUT = 30000;
 const FINAL_RESULT_WINDOW = 8000;
 const CAPTURE_WATCHDOG = 45000;
 const MAX_RESTARTS = 4;
-const POST_SPEECH_DELAY = 250;
 
 function createLiveTranscript() {
   let snapshot = { text: '', onCommit: undefined as (() => void) | undefined };
@@ -148,15 +147,24 @@ export function useVoice(
     function listen(afterSpeech = false) {
       const wantsSarvam = latest.current.settings.speechEngine !== 'browser' && canCapture && !fallbackForConversation;
       if (wantsSarvam && sarvamAvailable === undefined) {
-        const requestedTurn = turn;
-        windowOpen = true;
-        setState((prev) => ({ ...prev, activating: true }));
-        void providerCheck.then((available) => {
-          if (!mounted || turn !== requestedTurn || !windowOpen) return;
-          sarvamAvailable = available;
-          listen(afterSpeech);
-        });
-        return;
+        // Don't make an Auto session wait for a server capability request before
+        // opening the microphone. Keep this conversation on the free browser
+        // engine; the next user-started session will prefer Sarvam if available.
+        if (latest.current.settings.speechEngine === 'auto' && recognizer.isSupported()) {
+          fallbackForConversation = true;
+          setState((prev) => ({ ...prev, recognitionNotice: 'Checking Sarvam availability. Browser recognition is active for this conversation.' }));
+          log('sarvam-status-pending: browser recognition started immediately');
+        } else {
+          const requestedTurn = turn;
+          windowOpen = true;
+          setState((prev) => ({ ...prev, activating: true }));
+          void providerCheck.then((available) => {
+            if (!mounted || turn !== requestedTurn || !windowOpen) return;
+            sarvamAvailable = available;
+            listen(afterSpeech);
+          });
+          return;
+        }
       }
       stopInput();
       const session = turn;
@@ -337,8 +345,7 @@ export function useVoice(
             listen();
           });
         };
-        if (afterSpeech) retry = setTimeout(startSarvam, POST_SPEECH_DELAY);
-        else startSarvam();
+        startSarvam();
         return;
       }
 
@@ -398,8 +405,7 @@ export function useVoice(
             },
           }, { finishOnEnd: true });
         };
-        if (afterSpeech) retry = setTimeout(startDesktop, POST_SPEECH_DELAY);
-        else startDesktop();
+        startDesktop();
         return;
       }
 
@@ -465,8 +471,7 @@ export function useVoice(
         retry = setTimeout(start, 250);
       };
 
-      if (afterSpeech) retry = setTimeout(start, POST_SPEECH_DELAY);
-      else start();
+      start();
     }
 
     const machine = new ConversationMachine({
