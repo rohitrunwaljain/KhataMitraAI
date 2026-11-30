@@ -22,6 +22,48 @@ export function supportsSarvamCapture(): boolean {
     && typeof AudioContext !== 'undefined';
 }
 
+/** Reuses one mic permission/device stream for a single user-started conversation. */
+export class SarvamCaptureSession {
+  readonly context: AudioContext;
+  private streamPromise?: Promise<MediaStream>;
+  private stream?: MediaStream;
+  private closed = false;
+
+  constructor() {
+    this.context = new AudioContext({ sampleRate: 16000 });
+    // Start while still in the microphone button's user-activation call stack.
+    void this.context.resume().catch(() => {});
+  }
+
+  async open(): Promise<MediaStream> {
+    if (this.closed) throw new Error('sarvam-session-closed');
+    this.streamPromise ??= navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await this.streamPromise;
+    if (this.closed) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error('sarvam-session-closed');
+    }
+    this.stream = stream;
+    await this.context.resume();
+    if (this.closed) throw new Error('sarvam-session-closed');
+    stream.getAudioTracks().forEach((track) => { track.enabled = true; });
+    return stream;
+  }
+
+  suspend(): void {
+    this.stream?.getAudioTracks().forEach((track) => { track.enabled = false; });
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.suspend();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = undefined;
+    void this.context.close().catch(() => {});
+  }
+}
+
 function wavClip(samples: Int16Array, rate: number): Blob {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
@@ -67,11 +109,13 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
   ready: () => void;
   speechStart: () => void;
   speechEnd: (lastVoiceAt: number) => void;
-}): Promise<Blob | null> {
+}, session?: SarvamCaptureSession): Promise<Blob | null> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(signal.reason); return; }
-    const context = new AudioContext({ sampleRate: 16000 });
+    const context = session?.context ?? new AudioContext({ sampleRate: 16000 });
     let stream: MediaStream | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    let analyser: AnalyserNode | undefined;
     let processor: ScriptProcessorNode | undefined;
     let clock: ReturnType<typeof setInterval> | undefined;
     let settled = false;
@@ -84,8 +128,13 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
       clearInterval(clock);
       signal.removeEventListener('abort', abort);
       if (processor) { processor.onaudioprocess = null; processor.disconnect(); }
-      stream?.getTracks().forEach((track) => track.stop());
-      void context.close().catch(() => {});
+      source?.disconnect();
+      analyser?.disconnect();
+      if (session) session.suspend();
+      else {
+        stream?.getTracks().forEach((track) => track.stop());
+        void context.close().catch(() => {});
+      }
     }
 
     function finish(clip: Blob | null, error?: unknown) {
@@ -100,18 +149,21 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
     signal.addEventListener('abort', abort, { once: true });
 
     // Resume inside the user gesture, before awaiting device selection.
-    const resume = context.resume();
+    const resume = session ? Promise.resolve() : context.resume();
     void resume.catch((error) => finish(null, error));
-    void navigator.mediaDevices.getUserMedia({ audio: true }).then(async (input) => {
+    const inputStream = session ? session.open() : navigator.mediaDevices.getUserMedia({ audio: true });
+    void inputStream.then(async (input) => {
       if (settled) { input.getTracks().forEach((track) => track.stop()); return; }
       stream = input;
-      await resume;
+      if (!session) await resume;
       if (settled) return;
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 1024;
-      const source = context.createMediaStreamSource(input);
-      source.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
+      const currentAnalyser = context.createAnalyser();
+      analyser = currentAnalyser;
+      currentAnalyser.fftSize = 1024;
+      const currentSource = context.createMediaStreamSource(input);
+      source = currentSource;
+      currentSource.connect(currentAnalyser);
+      const samples = new Float32Array(currentAnalyser.fftSize);
       const endpoint = createVoiceEndpoint();
       // Use mono PCM so the server can verify actual duration without a media decoder.
       const pcm = context.createScriptProcessor(2048, 1, 1);
@@ -123,11 +175,11 @@ export function captureSarvamTurn(signal: AbortSignal, events: {
           captured[sampleCount++] = Math.round(Math.max(-1, Math.min(1, channel[i])) * 32767);
         }
       };
-      source.connect(pcm);
+      currentSource.connect(pcm);
       pcm.connect(context.destination);
       const started = performance.now();
       clock = setInterval(() => {
-        analyser.getFloatTimeDomainData(samples);
+        currentAnalyser.getFloatTimeDomainData(samples);
         let energy = 0;
         for (const sample of samples) energy += sample * sample;
         const rms = Math.sqrt(energy / samples.length);

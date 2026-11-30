@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { VoiceRecognizer, type RecognitionAlternative } from '@/lib/voice/speechRecognition';
-import { captureSarvamTurn, sarvamStatus, supportsSarvamCapture, transcribeSarvamTurn } from '@/lib/voice/sarvamRecognition';
+import { captureSarvamTurn, SarvamCaptureSession, sarvamStatus, supportsSarvamCapture, transcribeSarvamTurn } from '@/lib/voice/sarvamRecognition';
 import { VoiceSpeaker } from '@/lib/voice/speechSynthesis';
 import {
   ConversationMachine,
@@ -99,6 +99,7 @@ export function useVoice(
     const canCapture = supportsSarvamCapture();
     const accessCheck = new AbortController();
     let sarvamAttempt: AbortController | undefined;
+    let sarvamSession: SarvamCaptureSession | undefined;
     let fallbackForConversation = false;
     let spokenFrom: number | undefined;
     let sarvamAvailable: boolean | undefined;
@@ -126,6 +127,10 @@ export function useVoice(
       if (start !== undefined) machine.recordTiming(label, Math.round(performance.now() - start), notify);
     };
     let endAttempt: ((reason: string) => void) | undefined;
+    const closeSarvamSession = () => {
+      sarvamSession?.close();
+      sarvamSession = undefined;
+    };
     const language = () => ({
       hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN',
     } as const)[latest.current.settings.language];
@@ -212,6 +217,7 @@ export function useVoice(
         if (timedOut && (machine.nameCaptureFailed() || machine.amountCaptureFailed())) return;
         handsFree = false;
         if (timedOut) machine.recognitionTimedOut();
+        closeSarvamSession();
         const error = reason === 'not-allowed' || reason === 'service-not-allowed'
           ? 'mic-denied' : timedOut ? null : reason;
         setState((prev) => ({ ...prev, error, timedOut }));
@@ -301,6 +307,17 @@ export function useVoice(
           schedule('start-timeout', START_TIMEOUT);
           const attempt = new AbortController();
           sarvamAttempt = attempt;
+          try {
+            sarvamSession ??= new SarvamCaptureSession();
+          } catch (error) {
+            fallbackForConversation = true;
+            log('sarvam-fallback', error instanceof Error ? error.message : 'audio-context-failed');
+            if (!recognizer.isSupported()) { finish('sarvam-unavailable'); return; }
+            machine.updateDebug({ outcome: 'Sarvam audio could not start; retry with browser recognition' });
+            setState((prev) => ({ ...prev, recognitionNotice: 'Sarvam was unavailable. Browser recognition is on. Please repeat your reply.' }));
+            listen();
+            return;
+          }
           void captureSarvamTurn(attempt.signal, {
             ready: () => {
               if (!current()) return;
@@ -317,7 +334,7 @@ export function useVoice(
               log('speech-end');
               setState((prev) => ({ ...prev, micActive: false, transcribing: true }));
             },
-          }).then(async (clip) => {
+          }, sarvamSession).then(async (clip) => {
             if (!current()) return;
             if (!clip) { finish('response-timeout'); return; }
             const result = await transcribeSarvamTurn(clip, recognitionLanguage, attempt.signal);
@@ -337,6 +354,7 @@ export function useVoice(
           }).catch((error: unknown) => {
             if (!current()) return;
             if (error instanceof DOMException && error.name === 'NotAllowedError') { finish('not-allowed'); return; }
+            closeSarvamSession();
             fallbackForConversation = true;
             log('sarvam-fallback', error instanceof Error ? error.message : 'capture-failed');
             if (!recognizer.isSupported()) { finish('sarvam-unavailable'); return; }
@@ -500,6 +518,7 @@ export function useVoice(
             synthesisEndedAt = performance.now();
             log('synthesis-ended');
             onEnd();
+            if (!windowOpen) closeSarvamSession();
           },
           onError: (error) => { if (mounted) log('synthesis-error: ' + error); },
         }, {
@@ -531,6 +550,7 @@ export function useVoice(
         if (windowOpen) {
           handsFree = false;
           stopInput();
+          closeSarvamSession();
         } else {
           handsFree = true;
           fallbackForConversation = false;
@@ -546,6 +566,7 @@ export function useVoice(
       manualCancel() {
         handsFree = false;
         stopInput();
+        closeSarvamSession();
         machine.manualCancel();
       },
       manualCorrectAmount(amount) {
@@ -560,12 +581,14 @@ export function useVoice(
       submitText(text) {
         handsFree = false;
         stopInput();
+        closeSarvamSession();
         machine.handleTextInput(text);
       },
       reset() {
         if (machine.isBusy()) return;
         handsFree = false;
         stopInput();
+        closeSarvamSession();
         speaker.stop();
         machine.reset();
         liveTranscript.publish('');
@@ -578,6 +601,7 @@ export function useVoice(
       accessCheck.abort();
       unsubscribe();
       stopInput();
+      closeSarvamSession();
       speaker.stop();
       machine.dispose();
     };

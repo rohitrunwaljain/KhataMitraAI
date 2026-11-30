@@ -33,13 +33,15 @@ test('voice endpoint requires sustained speech, tolerates pauses and times out o
   assert.equal(createVoiceEndpoint()(0, 12000), 'no-speech');
 });
 
-test('Sarvam captures complete turns, closes the mic before TTS, and falls back after a provider failure', async (context) => {
+test('Sarvam reuses one mic stream, disables it during TTS, and falls back after provider failure', async (context) => {
   const timerOptions = { apis: ['setTimeout', 'setInterval', 'Date'] } as unknown as Parameters<typeof context.mock.timers.enable>[0];
   context.mock.timers.enable(timerOptions);
   let level = 0;
   let micOpen = 0;
   let browserStarts = 0;
   let posts = 0;
+  let getUserMediaCalls = 0;
+  let microphoneTrack: { enabled: boolean; stop: () => void } | undefined;
   let fail = false;
   let available = true;
   let releaseStatus!: () => void;
@@ -64,13 +66,14 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     createAnalyser() {
       return {
         fftSize: 1024,
+        disconnect() {},
         getFloatTimeDomainData: (samples: Float32Array) => {
           samples.fill(level);
           this.processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => samples } });
         },
       };
     }
-    createMediaStreamSource() { return { connect() {} }; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
     createScriptProcessor() { return this.processor; }
   }
 
@@ -93,7 +96,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
       speechSynthesis: {
         getVoices: () => [],
         speak(utterance: Utterance) {
-          assert.equal(micOpen, 0);
+          assert.equal(microphoneTrack?.enabled, false, 'microphone track is muted while Mitra speaks');
           spoken.push(utterance);
           utterance.onstart?.();
         },
@@ -106,9 +109,14 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
       userAgent: 'Android Mobile Chrome/145.0',
       mediaDevices: {
         async getUserMedia() {
+          getUserMediaCalls++;
           micOpen++;
           let stopped = false;
-          return { getTracks: () => [{ stop() { if (!stopped) { stopped = true; micOpen--; } } }] };
+          microphoneTrack = {
+            enabled: true,
+            stop() { if (!stopped) { stopped = true; micOpen--; } },
+          };
+          return { getTracks: () => [microphoneTrack], getAudioTracks: () => [microphoneTrack] };
         },
       },
     },
@@ -117,7 +125,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
         await new Promise<void>((resolve) => { releaseStatus = resolve; });
         return Response.json({ available });
       }
-      assert.equal(micOpen, 0);
+      assert.equal(microphoneTrack?.enabled, false, 'mic samples are disabled during the paid transcription request');
       assert.equal(_url, '/api/speech/sarvam');
       assert.equal(new Headers(init.headers).get('content-type'), 'audio/wav');
       assert.equal(new Headers(init.headers).get('x-sarvam-diagnostic-token'), null);
@@ -140,12 +148,13 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
   }
   let renderer: ReactTestRenderer | undefined;
   async function utterance() {
-    assert.equal(micOpen, 1);
+    assert.equal(micOpen, 1, JSON.stringify({ engine: voice.state.activeEngine, micActive: voice.state.micActive, activating: voice.state.activating, notice: voice.state.recognitionNotice, state: voice.state.state }));
     level = 0.04;
     await act(async () => { context.mock.timers.tick(160); });
     level = 0;
     await act(async () => { context.mock.timers.tick(680); });
-    assert.equal(micOpen, 0);
+    assert.equal(micOpen, fail ? 0 : 1, 'successful turns reuse the stream; provider failure releases it before browser fallback');
+    assert.equal(microphoneTrack?.enabled, false, 'the stream is muted while the transcript is interpreted');
     await act(async () => { context.mock.timers.tick(55); });
   }
   async function resume() {
@@ -173,6 +182,7 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     assert.ok(voice.state.debug?.timings?.['Speech end → spoken response'] !== undefined);
     await resume();
     await utterance();
+    assert.equal(getUserMediaCalls, 1, 'conversation turns reuse the original microphone stream');
     assert.equal(voice.state.pendingTransaction?.amount, 3500);
     assert.equal(saved.length, 0);
     await resume();
@@ -193,7 +203,10 @@ test('Sarvam captures complete turns, closes the mic before TTS, and falls back 
     await resume();
 
     fail = true;
-    await act(async () => voice.actions.toggleMic());
+    await act(async () => {
+      voice.actions.toggleMic();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
     // On provider failure the browser uses its own mic session.
     await utterance();
     assert.equal(posts, 5);
