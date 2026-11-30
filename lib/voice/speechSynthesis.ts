@@ -182,9 +182,13 @@ export class VoiceSpeaker {
     }
 
     this.currentUtterance = utterance;
-    const finishSpeaking = (error?: string) => {
+    const finishSpeaking = (error?: string, cancelPlayback = false) => {
       if (this.currentUtterance !== utterance) return;
-      this.stop();
+      if (cancelPlayback) this.stop();
+      else {
+        this.cleanup();
+        this.speaking = false;
+      }
       if (error) callbacks.onError?.(error);
       callbacks.onEnd?.();
     };
@@ -195,18 +199,18 @@ export class VoiceSpeaker {
       callbacks.onStart?.();
       clearTimeout(this.onEndFallback ?? undefined);
       const duration = Math.max(3000, text.length * 100 / utterance.rate);
-      this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-timeout'), duration + 3000);
+      this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-timeout', true), duration + 3000);
     };
     utterance.onend = () => finishSpeaking();
-    utterance.onerror = (event) => finishSpeaking(event.error);
-    this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-start-timeout'), 4000);
+    utterance.onerror = (event) => finishSpeaking(event.error, true);
+    this.onEndFallback = setTimeout(() => finishSpeaking('synthesis-start-timeout', true), 4000);
 
     this.startTimer = setTimeout(() => {
       if (this.currentUtterance !== utterance) return;
       try {
         window.speechSynthesis.speak(utterance);
       } catch {
-        finishSpeaking('synthesis-start-failed');
+        finishSpeaking('synthesis-start-failed', true);
       }
     }, 50);
   }

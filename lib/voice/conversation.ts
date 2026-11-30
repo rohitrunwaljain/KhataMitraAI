@@ -255,11 +255,7 @@ export class ConversationMachine {
     const heard = clean(transcript);
     if (Date.now() >= this.echoGuardUntil || heard.length <= 3) return false;
     if (` ${spoken} `.includes(` ${heard} `)) return true;
-    // A Hindi prompt can be transcribed in Roman Hindi or with the final vowel changed.
-    const savePrompt = /(?:सेव कर दूँ|save kar doon)/iu.test(this.lastSpokenText);
-    const marathiSavePrompt = /नोंद करू का/u.test(this.lastSpokenText);
-    return (savePrompt && /^(?:save|सेव) (?:kar do|karo|kar doon|कर दो|करो|कर दूँ)$/iu.test(heard))
-      || (marathiSavePrompt && /^(?:नोंद|सेव्ह) करा$/u.test(heard));
+    return false;
   }
 
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript, confidence?: (number | undefined)[]): boolean {

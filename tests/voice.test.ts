@@ -47,8 +47,7 @@ test('Udhaar collects the full name, rejects AI speech and saves only once after
   assert.equal(saved.length, 0);
   finish();
   assert.equal(machine.handleTranscript(spoken()), false);
-  assert.equal(machine.handleTranscript('save kar do'), false);
-  machine.handleTranscript('Haan, save kar do');
+  machine.handleTranscript('Save karo');
   assert.equal(machine.getState(), 'saving');
   machine.manualConfirm();
   assert.equal(machine.handleTranscript('haan'), false);
