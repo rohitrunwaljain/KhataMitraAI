@@ -104,7 +104,7 @@ export function createVoiceEndpoint() {
   };
 }
 
-/** Records one short utterance and closes all mic resources before returning the clip. */
+/** Records one short utterance, suspending a conversation session or closing standalone resources. */
 export function captureSarvamTurn(signal: AbortSignal, events: {
   ready: () => void;
   speechStart: () => void;
