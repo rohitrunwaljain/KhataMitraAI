@@ -166,3 +166,7 @@ export function filterTransactions(
     return true;
   });
 }
+
+export function toPaise(amount: number) {
+  return Math.round(amount * 100);
+}

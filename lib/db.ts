@@ -211,3 +211,15 @@ export async function clearAllData(): Promise<void> {
 export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 }
+
+// A fallback read may appear empty after an open failure. Financial reports
+// require both sources of the merged ledger to be readable.
+export function reportStorageAvailable() {
+  try {
+    if (!isIndexedDBAvailable()) return false;
+    const legacy = localStorage.getItem(LS_TX_KEY);
+    return legacy === null || Array.isArray(JSON.parse(legacy));
+  } catch {
+    return false;
+  }
+}

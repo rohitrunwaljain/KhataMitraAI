@@ -6,6 +6,10 @@ import { AskKhata } from '@/components/ask-khata';
 import { answerKhata } from '@/lib/khata';
 import { parseCommand, type ParseResult } from '@/lib/parser/parseCommand';
 import type { KhataQuery } from '@/lib/parser/khata';
+import { businessHealth } from '@/lib/business-health';
+import { labels, analysis } from '@/lib/i18n/business-health';
+import { reportStorageAvailable } from '@/lib/db';
+import type { Period } from '@/lib/reporting-periods';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { useTransactions, useSettings } from '@/hooks/use-transactions';
@@ -19,8 +23,15 @@ import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noO
 import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '@/lib/calculations';
 
 export default function AppPage() {
-  const { transactions, loading, stats, saveTransaction } = useTransactions();
+  const { transactions, loading, error, stats, saveTransaction } = useTransactions();
   const { settings } = useSettings();
+
+  const [reportPeriod, setReportPeriod] = useState<Period>('week');
+  const language = settings.language;
+  const c = useMemo(() => labels(language), [language]);
+  const reportStatus = loading ? c.loading : error || !reportStorageAvailable() ? c.error : '';
+  const preview = useMemo(() => reportStatus || analysis(businessHealth(transactions, reportPeriod), language)[0],
+    [reportStatus, transactions, reportPeriod, language]);
 
   const [question, setQuestion] = useState<KhataQuery | null>(null);
   const answer = useMemo(() => question && answerKhata(transactions, question, settings.language),
@@ -28,6 +39,12 @@ export default function AppPage() {
 
   const getQueryResult = useCallback(
     async (query: NonNullable<ParseResult['query']>): Promise<{ text: string; speech: string }> => {
+      if (query.type === 'business_health' && query.period) {
+        setReportPeriod(query.period);
+        setQuestion(null);
+        const text = reportStatus || [c[query.period], ...analysis(businessHealth(transactions, query.period), language)].join('. ');
+        return { text, speech: text };
+      }
       if (query.insight) {
         setQuestion(query.insight);
         return answerKhata(transactions, query.insight, settings.language);
@@ -68,7 +85,7 @@ export default function AppPage() {
           return { text: 'Mitra, samajh nahi aaya.', speech: 'मित्र, समझ नहीं आया।' };
       }
     },
-    [transactions, settings.language],
+    [transactions, settings.language, language, reportStatus, c],
   );
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
@@ -121,11 +138,25 @@ export default function AppPage() {
             </div>
             <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
             {!loading && <AskKhata language={settings.language} answer={answer} ask={text => {
-              const insight = parseCommand(text).query?.insight;
+              const parsed = parseCommand(text).query;
+              if (parsed?.period) {
+                setQuestion(null);
+                setReportPeriod(parsed.period);
+                return true;
+              }
+              const insight = parsed?.insight;
               setQuestion(insight ?? null);
               return !!insight;
             }} />}
           </div>
+
+          <section lang={language} className="mb-6 rounded-2xl p-5 bg-navy text-white space-y-2">
+            <h2 className="font-semibold">{c.title} · {c[reportPeriod]}</h2>
+            <p className="text-sm" role="status">{preview}</p>
+            <Link className="inline-block underline underline-offset-4 py-2" href={'/business-health?period=' + reportPeriod}>
+              {c.view} →
+            </Link>
+          </section>
 
           {/* Dashboard Cards */}
           <div className="mb-6">
