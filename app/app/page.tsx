@@ -1,7 +1,11 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Sparkles, ArrowLeft, Mic } from 'lucide-react';
+import { AskKhata } from '@/components/ask-khata';
+import { answerKhata } from '@/lib/khata';
+import { parseCommand, type ParseResult } from '@/lib/parser/parseCommand';
+import type { KhataQuery } from '@/lib/parser/khata';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { useTransactions, useSettings } from '@/hooks/use-transactions';
@@ -18,8 +22,16 @@ export default function AppPage() {
   const { transactions, loading, stats, saveTransaction } = useTransactions();
   const { settings } = useSettings();
 
+  const [question, setQuestion] = useState<KhataQuery | null>(null);
+  const answer = useMemo(() => question && answerKhata(transactions, question, settings.language),
+    [transactions, question, settings.language]);
+
   const getQueryResult = useCallback(
-    async (query: { type: string; partyName?: string }): Promise<{ text: string; speech: string }> => {
+    async (query: NonNullable<ParseResult['query']>): Promise<{ text: string; speech: string }> => {
+      if (query.insight) {
+        setQuestion(query.insight);
+        return answerKhata(transactions, query.insight, settings.language);
+      }
       switch (query.type) {
         case 'today_summary': {
           const s = calculateDashboardStats(transactions);
@@ -56,7 +68,7 @@ export default function AppPage() {
           return { text: 'Mitra, samajh nahi aaya.', speech: 'मित्र, समझ नहीं आया।' };
       }
     },
-    [transactions],
+    [transactions, settings.language],
   );
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
@@ -108,6 +120,11 @@ export default function AppPage() {
               </span>
             </div>
             <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
+            {!loading && <AskKhata language={settings.language} answer={answer} ask={text => {
+              const insight = parseCommand(text).query?.insight;
+              setQuestion(insight ?? null);
+              return !!insight;
+            }} />}
           </div>
 
           {/* Dashboard Cards */}

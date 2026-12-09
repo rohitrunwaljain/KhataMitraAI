@@ -1,3 +1,4 @@
+import { parseKhata, type KhataQuery } from './khata';
 import type { TransactionType, PaymentMethod } from '../types';
 import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply, stripAmountCorrection } from './numbers';
 import {
@@ -40,7 +41,8 @@ export interface ParseResult {
   paymentMethod?: PaymentMethod;
   correctionAmbiguous?: boolean;
   query?: {
-    type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total';
+    type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total' | 'khata';
+    insight?: KhataQuery;
     partyName?: string;
   };
   raw: string;
@@ -210,6 +212,12 @@ export function parseCommand(text: string): ParseResult {
   const amountDetail = safeExtractAmountDetailed(normalized, wordCount);
   const amount = amountDetail?.amount ?? null;
   const isQuery = hasQueryWord(normalized);
+
+  const insight = amount === null ? parseKhata(normalized) : undefined;
+  if (insight) {
+    const legacy = insight.period === 'today' ? detectQuery(normalized) : undefined;
+    return { intent: 'query', raw, query: { ...legacy, type: legacy?.type ?? 'khata', insight } };
+  }
 
   // 1. QUERY: If query words are present and no amount, treat as query
   //    (e.g., "aaj ki bikri kitni hui?" — has "bikri" but also "kitni")

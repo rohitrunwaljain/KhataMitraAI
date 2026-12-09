@@ -118,7 +118,7 @@ export type ConversationListener = (event: ConversationEvent) => void;
 export interface ConversationConfig {
   onSpeak: (text: string, onEnd: () => void) => void;
   onSave: (tx: PendingTransaction) => Promise<string>;
-  onQuery: (query: { type: string; partyName?: string }) => Promise<{ text: string; speech: string }>;
+  onQuery: (query: NonNullable<ParseResult['query']>) => Promise<{ text: string; speech: string }>;
   /**
    * Called when the machine wants to resume listening automatically
    * after speech synthesis finishes. The caller (use-voice hook) is
@@ -762,7 +762,7 @@ export class ConversationMachine {
     return true;
   }
 
-  private async handleQueryIntent(query: { type: string; partyName?: string }): Promise<void> {
+  private async handleQueryIntent(query: NonNullable<ParseResult['query']>): Promise<void> {
     try {
       const result = await this.config.onQuery(query);
       this.speak(result, this.restingState());
