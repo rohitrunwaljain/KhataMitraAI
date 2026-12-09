@@ -79,11 +79,11 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
   };
 }
 
-function normalizeParty(name = ''): string {
+export function normalizeParty(name = ''): string {
   return name.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function getUdhaarBalances(transactions: Transaction[]): Map<string, number> {
+export function getUdhaarBalances(transactions: Transaction[]): Map<string, number> {
   const balances = new Map<string, number>();
   for (const tx of transactions) {
     if (tx.type !== 'udhaar_given' && tx.type !== 'udhaar_repaid') continue;
