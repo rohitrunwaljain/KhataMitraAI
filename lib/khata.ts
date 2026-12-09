@@ -1,5 +1,5 @@
-import { startOfDay, startOfMonth, startOfWeek, subDays, subMonths, subWeeks } from 'date-fns';
-import { calculateTotalUdhaar, getUdhaarBalances, normalizeParty } from './calculations';
+import { range } from './reporting-periods';
+import { toPaise, calculateTotalUdhaar, getUdhaarBalances, normalizeParty } from './calculations';
 import type { KhataQuery } from './parser/khata';
 import type { AppSettings, Transaction } from './types';
 
@@ -31,20 +31,6 @@ export const copy = {
   },
 };
 
-function range(period: KhataQuery['period'], now: Date) {
-  const day = startOfDay(now);
-  const week = startOfWeek(day, { weekStartsOn: 1 });
-  const month = startOfMonth(day);
-  switch (period) {
-    case 'yesterday': return [subDays(day, 1), new Date(+day - 1)];
-    case 'lastWeek': return [subWeeks(week, 1), new Date(+week - 1)];
-    case 'lastMonth': return [subMonths(month, 1), new Date(+month - 1)];
-    case 'week': return [week, now];
-    case 'month': return [month, now];
-    default: return [day, now];
-  }
-}
-
 export function answerKhata(transactions: Transaction[], query: KhataQuery, lang: Language, now = new Date()) {
   const c = copy[lang];
   const { topic, party } = query;
@@ -62,7 +48,7 @@ export function answerKhata(transactions: Transaction[], query: KhataQuery, lang
     rows.push([label, money.format(amount)]);
   }
   const total = (type: Transaction['type']) => entries.reduce((sum, tx) =>
-    sum + (tx.type === type ? Math.round(tx.amount * 100) : 0), 0) / 100;
+    sum + (tx.type === type ? toPaise(tx.amount) : 0), 0) / 100;
   if (topic === 'sale' || topic === 'expense') {
     add(c[topic], total(topic));
     if (entries.length) {

@@ -8,14 +8,9 @@ export type KhataQuery = {
 export function parseKhata(text: string): KhataQuery | undefined {
   const q = text.replace(/[?.!।]/g, '').trim();
   if (/\b(year|yearly|quarter|annual|profit|forecast|compare|comparison)\b|साल|वर्ष|मुनाफा|नफा|तुलना/.test(q)) return;
-  const week = /\b(weeks?|weekly|haft\w*|saptah)\b|हफ्त|हफ़्त|सप्ताह|आठवड/.test(q);
-  const month = /\b(months?|monthly|mahin\w*|mahinay)\b|महीन|महिन|माह/.test(q);
-  const yesterday = /\b(yesterday|kal)\b|कल\s|काल/.test(q);
-  const today = /\b(today|aaj|daily)\b|आज/.test(q);
-  const last = /\b(last|previous|pich\w*)\b|पिछल|मागील|गेल्या/.test(q);
-  if ([today, yesterday, week, month].filter(Boolean).length > 1) return;
-  const period = month ? (last ? 'lastMonth' : 'month') : week ? (last ? 'lastWeek' : 'week')
-    : yesterday ? 'yesterday' : 'today';
+  const parsedPeriod = parsePeriod(q);
+  if (!parsedPeriod) return;
+  const { period, explicit } = parsedPeriod;
   const sale = /\b(sales?|bikri|vikri|revenue)\b|बिक्री|विक्री/.test(q);
   const expense = /\b(expenses?|kharch[ae]?|spending|spent|spend)\b|खर्च/.test(q);
   const credit = /\b(udhaa?r|baaki|baki|outstanding|owes?|pending|dues?|balance)\b|उधार|उधारी|बाकी|थकबाकी/.test(q);
@@ -32,8 +27,26 @@ export function parseKhata(text: string): KhataQuery | undefined {
     nameQuery.match(/(?:balance|udhaa?r|outstanding) (?:for|of) (.+)$/)?.[1] ??
     nameQuery.match(/^(.+?)(?:'s|’s| का| के| ka| ke|ची|चे|चा) (?:kitna |kitni |कितना |कितनी |किती )?(?:udhaa?r|उधार|बाकी|baaki|balance|outstanding)/)?.[1]
   );
-  if (!(today || yesterday || week || month || question || summary || /outstanding|balance|थकबाकी/.test(q))) return;
+  if (!(explicit || question || summary || /outstanding|balance|थकबाकी/.test(q))) return;
   const topic = summary || Number(sale) + Number(expense) + Number(credit) > 1
     ? 'summary' : credit ? 'udhaar' : sale ? 'sale' : 'expense';
   return { period, topic, party: party && !/आज|काल|महीन|हफ्त|आठवड|महिन|किस|कोण|\b(aaj|kal|who|today|month|week)\b/.test(party) ? party : undefined };
+}
+
+function parsePeriod(q: string) {
+  const week = /\b(weeks?|weekly|haft\w*|saptah)\b|हफ्त|हफ़्त|सप्ताह|आठवड/.test(q);
+  const month = /\b(months?|monthly|mahin\w*|mahinay)\b|महीन|महिन|माह/.test(q);
+  const yesterday = /\b(yesterday|kal)\b|कल\s|काल/.test(q);
+  const today = /\b(today|aaj|daily)\b|आज/.test(q);
+  const last = /\b(last|previous|pich\w*)\b|पिछल|मागील|गेल्या/.test(q);
+  if ([today, yesterday, week, month].filter(Boolean).length > 1) return;
+  const period: KhataQuery['period'] = month ? (last ? 'lastMonth' : 'month') : week ? (last ? 'lastWeek' : 'week')
+    : yesterday ? 'yesterday' : 'today';
+  return { period, explicit: today || yesterday || week || month };
+}
+
+export function healthPeriod(text: string) {
+  const q = text.normalize().toLowerCase().trim();
+  if (!/business (?:health|performance|doing|report)|how (?:is|was|did) (?:my |our )?business|dukaan ka performance|(?:कारोबार|व्यापार|दुकान|व्यवसाय).*?(?:कैस|कस|आढावा|स्वास्थ्य|स्थिति|आरोग्य|अहवाल|रिपोर्ट)/u.test(q)) return;
+  return parsePeriod(q)?.period;
 }

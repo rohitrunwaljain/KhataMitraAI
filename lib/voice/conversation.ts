@@ -1,3 +1,4 @@
+import { healthPeriod } from '../parser/khata';
 import { speakHindiAmount } from '../i18n/hindiAmount';
 import { amountVerificationReason, interimAmountCandidate, parseSpokenDigits, type InterimAmountCandidate } from './amountValidation';
 import type { ParsedTransaction } from '../parser/parseCommand';
@@ -258,8 +259,20 @@ export class ConversationMachine {
     return false;
   }
 
+  // A question must never become a customer name, correction or confirmation.
+  private reportQuestion(text: string) {
+    const period = healthPeriod(text);
+    if (!period) return false;
+    void this.handleQueryIntent({ type: 'business_health', period });
+    return true;
+  }
+
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript, confidence?: (number | undefined)[]): boolean {
     if (this.isBusy() || this.disposed) return false;
+    if (healthPeriod(transcript)) {
+      if (this.isEcho(transcript)) return false;
+      return this.reportQuestion(transcript);
+    }
     if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(transcript)) {
       this.captureName(transcript, alternatives, raw);
       return true;
@@ -806,6 +819,7 @@ export class ConversationMachine {
 
   handleTextInput(text: string): void {
     if (!text.trim() || this.isBusy() || this.disposed) return;
+    if (this.reportQuestion(text)) return;
     if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(text)) {
       if (NAME_CANCEL.test(normalize(text))) this.manualCancel();
       else if (!this.manualCorrectName(text)) this.nameCaptureFailed();
