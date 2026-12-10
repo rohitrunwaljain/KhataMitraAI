@@ -4,7 +4,8 @@ import { useState, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { bahiKhataPdf } from '@/lib/pdf-reports';
-import { useTransactions } from '@/hooks/use-transactions';
+import { ledgerLabels } from '@/lib/i18n/ledger';
+import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { TransactionList } from '@/components/transaction-list';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -19,10 +20,11 @@ import {
 import { filterTransactions } from '@/lib/calculations';
 import { khataDates, khataPeriods, khataTypes, summarizeKhata, type KhataPeriod } from '@/lib/khata-summary';
 
-const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 });
 
 export default function KhataPage() {
   const { transactions, loading, error } = useTransactions();
+  const { settings: { language } } = useSettings();
+  const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState<string | null>(null);
@@ -44,17 +46,17 @@ export default function KhataPage() {
   const summary = useMemo(() => summarizeKhata(filtered), [filtered]);
 
   return (
-    <main className="min-h-screen gradient-mesh">
+    <main lang={language} className="min-h-screen gradient-mesh">
       <div className="md:pl-64">
         <div className="px-4 py-6 pb-28 md:pb-8 md:px-8 max-w-4xl mx-auto">
-          <h1 className="text-xl md:text-2xl font-bold text-navy mb-1">Bahi Khata</h1>
-          <p className="text-sm text-muted-foreground mb-6">Complete transaction history</p>
+          <h1 className="text-xl md:text-2xl font-bold text-navy mb-1">{c.text('khata')}</h1>
+          <p className="text-sm text-muted-foreground mb-6">{c.text('ledgerSubtitle')}</p>
 
           {/* Filters */}
           <Card className="p-4 mb-4">
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Date shortcuts">
-                {khataPeriods.map(({ key, label }) => (
+              <div className="flex flex-wrap gap-2" role="group" aria-label={c.text('shortcuts')}>
+                {khataPeriods.map(({ key }) => (
                   <Button key={key} type="button" size="sm" variant="outline"
                     className={period === key ? 'bg-navy text-white hover:bg-navy hover:text-white' : undefined}
                     aria-pressed={period === key} onClick={() => {
@@ -63,15 +65,15 @@ export default function KhataPage() {
                       setToDate(dates.toDate);
                       setPeriod(key);
                     }}>
-                    {label}
+                    {c.text(key)}
                   </Button>
                 ))}
               </div>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  aria-label="Search transactions"
-                  placeholder="Search transactions, parties, amounts..."
+                  aria-label={c.text('search')}
+                  placeholder={c.text('searchPlaceholder')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-9"
@@ -82,12 +84,12 @@ export default function KhataPage() {
                   value={typeFilter ?? 'all'}
                   onValueChange={(v) => setTypeFilter(v === 'all' ? null : v)}
                 >
-                  <SelectTrigger aria-label="Transaction type" className="col-span-2 text-sm sm:col-span-1">
-                    <SelectValue placeholder="All types" />
+                  <SelectTrigger aria-label={c.text('type')} className="col-span-2 text-sm sm:col-span-1">
+                    <SelectValue placeholder={c.text('allTypes')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All types</SelectItem>
-                    {khataTypes.map(({ key, label }) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
+                    <SelectItem value="all">{c.text('allTypes')}</SelectItem>
+                    {khataTypes.map(({ key }) => <SelectItem key={key} value={key}>{c.type(key)}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 <Input
@@ -95,14 +97,14 @@ export default function KhataPage() {
                   value={fromDate ?? ''}
                   onChange={(e) => { setFromDate(e.target.value || null); setPeriod(null); }}
                   className="text-sm"
-                  aria-label="From date"
+                  aria-label={c.text('from')}
                 />
                 <Input
                   type="date"
                   value={toDate ?? ''}
                   onChange={(e) => { setToDate(e.target.value || null); setPeriod(null); }}
                   className="text-sm"
-                  aria-label="To date"
+                  aria-label={c.text('to')}
                 />
               </div>
               {(search || typeFilter || fromDate || toDate) && (
@@ -118,7 +120,7 @@ export default function KhataPage() {
                   }}
                   className="w-full text-xs"
                 >
-                  Clear filters
+                  {c.text('clear')}
                 </Button>
               )}
             </div>
@@ -127,17 +129,17 @@ export default function KhataPage() {
           {!loading && !error && !invalidRange && (
             <Card className="mb-4 space-y-2 p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                <h2 className="font-semibold text-navy">Filtered Summary</h2>
+                <h2 className="font-semibold text-navy">{c.text('summary')}</h2>
                 <p role="status" className="text-sm text-muted-foreground">
-                  {summary.count} matching {summary.count === 1 ? 'transaction' : 'transactions'}
+                  {c.count(summary.count)}
                 </p>
               </div>
-              {summary.count > 0 && <PdfDownloadButton size="compact"
+              {summary.count > 0 && <PdfDownloadButton language={language} size="compact"
                 getDocument={() => bahiKhataPdf(filtered, { search, type: typeFilter, fromDate, toDate })} />}
               {summary.totals.length > 0 && <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {summary.totals.map(({ key, label, paise }) => <div key={key} className="min-w-0 break-words rounded-lg bg-secondary p-3">
-                  <dt className="text-xs text-foreground">{label}</dt>
-                  <dd className="font-semibold tabular-nums">{money.format(paise / 100)}</dd>
+                {summary.totals.map(({ key, paise }) => <div key={key} className="min-w-0 break-words rounded-lg bg-secondary p-3">
+                  <dt className="text-xs text-foreground">{c.type(key)}</dt>
+                  <dd className="font-semibold tabular-nums">{c.money(paise / 100)}</dd>
                 </div>)}
               </dl>}
             </Card>
@@ -145,20 +147,21 @@ export default function KhataPage() {
 
           {/* Transaction list */}
           {loading ? (
-            <div className="space-y-2">
+            <div className="space-y-2" role="status" aria-label={c.text('loading')}>
               {[1, 2, 3, 4, 5].map((i) => (
                 <div key={i} className="h-16 rounded-xl bg-secondary animate-pulse" />
               ))}
             </div>
           ) : error ? (
-            <p role="alert">Could not read the ledger. Reload the page to try again.</p>
+            <p role="alert">{c.text('ledgerError')}</p>
           ) : invalidRange ? (
-            <p role="alert">From date must be on or before To date.</p>
+            <p role="alert">{c.text('invalidRange')}</p>
           ) : (
             <TransactionList
               transactions={filtered}
+              language={language}
               showAll
-              emptyMessage="No transactions found. Try adjusting filters or record a new entry."
+              emptyMessage={c.text('noTransactions')}
             />
           )}
         </div>
