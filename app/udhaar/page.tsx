@@ -5,7 +5,7 @@ import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
-import { VoidedEntryNote } from '@/components/udhaar-void';
+import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
 import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
 import type { ReminderLanguage } from '@/lib/udhaar-reminder';
@@ -14,11 +14,12 @@ import { CustomerRepayment } from '@/components/customer-repayment';
 import { calculatePartyBalance, toPaise } from '@/lib/calculations';
 import { getAllTransactions } from '@/lib/db';
 import type { RepaymentReview } from '@/lib/udhaar-repayment';
+import type { Transaction } from '@/lib/types';
 import { Card } from '@/components/ui/card';
 import { filterCustomers, getCustomerUdhaarHistory, type CustomerUdhaar } from '@/lib/udhaar-history';
 
 
-function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function CustomerCard({ customer, language, ledger, refresh, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   const c = ledgerLabels(language);
   const date = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
   return (
@@ -58,7 +59,8 @@ function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar
                 </p>
               </div>
               <span className="font-semibold tabular-nums">{c.money(entry.amount)}</span>
-              {entry.udhaarVoid ? <VoidedEntryNote entry={entry} language={language} /> :
+              <VoidedEntryNote entry={entry} language={language} />
+              {entry.udhaarVoid ? <UdhaarVoid entry={entry} ledger={ledger} language={language} refresh={refresh} /> :
                 entry.type === 'udhaar_repaid' && <CustomerReceipt entry={entry} language={language} />}
             </li>;
           })}
@@ -112,7 +114,7 @@ export default function UdhaarPage() {
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>

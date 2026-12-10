@@ -163,11 +163,14 @@ export default function KhataPage() {
           ) : (
             <TransactionList
               transactions={filtered}
-              renderAction={entry => entry.udhaarVoid ? <VoidedEntryNote entry={entry} language={language} /> : isUdhaarEntry(entry) ? (
+              renderAction={entry => isUdhaarEntry(entry) ? (
                 <div className="w-full space-y-2">
-                  <UdhaarCorrection field="name" entry={entry} ledger={ledger} language={language} refresh={refresh} />
-                  <UdhaarCorrection field="amount" entry={entry} ledger={ledger} language={language} refresh={refresh} />
-                  <UdhaarVoid entry={entry} ledger={ledger} language={language} refresh={refresh} />
+                  <VoidedEntryNote entry={entry} language={language} />
+                  {!entry.udhaarVoid && <>
+                    <UdhaarCorrection field="name" entry={entry} ledger={ledger} language={language} refresh={refresh} />
+                    <UdhaarCorrection field="amount" entry={entry} ledger={ledger} language={language} refresh={refresh} />
+                  </>}
+                  <UdhaarVoid key={entry.udhaarVoid?.voidedAt ?? "active"} entry={entry} ledger={ledger} language={language} refresh={refresh} />
                 </div>
               ) : null}
               language={language}

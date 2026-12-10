@@ -313,7 +313,7 @@ export function saveUdhaarAmountCorrection(approved: AmountCorrection) {
 
 export function saveUdhaarVoid(approved: UdhaarVoidReview) {
   return commitUdhaarCorrection(ledger => {
-    const latest = previewUdhaarVoid(ledger, approved.original.id, approved.reason);
+    const latest = previewUdhaarVoid(ledger, approved.original.id, approved.reason, Boolean(approved.original.udhaarVoid));
     return latest && sameUdhaarVoid(latest, approved) ? applyUdhaarVoid(latest, new Date()) : null;
   });
 }
