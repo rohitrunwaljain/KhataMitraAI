@@ -6,6 +6,8 @@ import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { bahiKhataPdf } from '@/lib/pdf-reports';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { CustomerNameCorrection } from '@/components/customer-name-correction';
+import { isUdhaarEntry } from '@/lib/udhaar-name-correction';
 import { TransactionList } from '@/components/transaction-list';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -22,7 +24,7 @@ import { khataDates, khataPeriods, khataTypes, summarizeKhata, type KhataPeriod 
 
 
 export default function KhataPage() {
-  const { transactions, loading, error } = useTransactions();
+  const { transactions, loading, error, refresh } = useTransactions();
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
@@ -159,6 +161,9 @@ export default function KhataPage() {
           ) : (
             <TransactionList
               transactions={filtered}
+              renderAction={entry => isUdhaarEntry(entry) ? (
+                <CustomerNameCorrection entry={entry} ledger={transactions} language={language} refresh={refresh} />
+              ) : null}
               language={language}
               showAll
               emptyMessage={c.text('noTransactions')}

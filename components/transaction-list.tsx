@@ -51,9 +51,10 @@ interface TransactionListProps {
   showAll?: boolean;
   emptyMessage?: string;
   language?: LedgerLanguage;
+  renderAction?: (entry: Transaction) => React.ReactNode;
 }
 
-export function TransactionList({ transactions, showAll = false, emptyMessage = 'No transactions yet', language = 'en' }: TransactionListProps) {
+export function TransactionList({ transactions, showAll = false, emptyMessage = 'No transactions yet', language = 'en', renderAction }: TransactionListProps) {
   const c = ledgerLabels(language);
   if (transactions.length === 0) {
     return (
@@ -70,10 +71,11 @@ export function TransactionList({ transactions, showAll = false, emptyMessage = 
       {items.map((tx) => {
         const Icon = ICON_MAP[tx.type] ?? Receipt;
         const labels = TRANSACTION_TYPE_LABELS[tx.type];
+        const action = renderAction?.(tx);
         return (
           <div
             key={tx.id}
-            className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 hover:shadow-sm transition-shadow"
+            className={cn('flex items-center gap-3 rounded-xl border border-border bg-card p-3 hover:shadow-sm transition-shadow', action && 'flex-wrap')}
           >
             <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', TYPE_COLORS[tx.type])}>
               <Icon className="h-5 w-5" />
@@ -95,6 +97,7 @@ export function TransactionList({ transactions, showAll = false, emptyMessage = 
                 {language === 'en' ? '₹' + tx.amount.toLocaleString('en-IN') : c.money(tx.amount)}
               </p>
             </div>
+            {action}
           </div>
         );
       })}

@@ -1,3 +1,4 @@
+import { applyNameCorrection, previewNameCorrection, sameCorrection, type NameCorrection } from './udhaar-name-correction';
 import { planLedgerRestore, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
 import type { Transaction, Party, AppSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -225,7 +226,7 @@ export function reportStorageAvailable() {
   }
 }
 
-function readLegacyForRestore(): Transaction[] {
+function readLegacyLedger(): Transaction[] {
   const raw = localStorage.getItem(LS_TX_KEY);
   const value: unknown = raw === null ? [] : JSON.parse(raw);
   if (!Array.isArray(value) || value.some(row => !row || typeof row.id !== 'string')) {
@@ -236,7 +237,7 @@ function readLegacyForRestore(): Transaction[] {
 
 export async function previewLedgerRestore(incoming: readonly Transaction[]): Promise<LedgerRestorePlan> {
   const primary = await tx<Transaction[]>(TX_STORE, 'readonly', store => store.getAll());
-  return planLedgerRestore(incoming, mergeRecords(readLegacyForRestore(), primary));
+  return planLedgerRestore(incoming, mergeRecords(readLegacyLedger(), primary));
 }
 
 export async function restoreLedgerBackup(incoming: readonly Transaction[], approved: LedgerRestorePlan) {
@@ -251,7 +252,7 @@ export async function restoreLedgerBackup(incoming: readonly Transaction[], appr
     transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Restore aborted'));
     request.onsuccess = () => {
       try {
-        const plan = planLedgerRestore(incoming, mergeRecords(readLegacyForRestore(), request.result));
+        const plan = planLedgerRestore(incoming, mergeRecords(readLegacyLedger(), request.result));
         if (!sameRestorePlan(plan, approved)) {
           result = { status: 'changed', plan };
           return;
@@ -259,6 +260,33 @@ export async function restoreLedgerBackup(incoming: readonly Transaction[], appr
         result = { status: 'saved', plan };
         // add() cannot replace any existing row. The whole batch rolls back on error.
         for (const row of plan.additions) store.add(row);
+      } catch (error) {
+        failure = error;
+        transaction.abort();
+      }
+    };
+  });
+}
+
+
+export async function saveCustomerNameCorrection(approved: NameCorrection): Promise<boolean> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(TX_STORE, 'readwrite');
+    const store = transaction.objectStore(TX_STORE);
+    const request = store.getAll();
+    let saved = false;
+    let failure: unknown;
+    transaction.oncomplete = () => resolve(saved);
+    transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Correction aborted'));
+    request.onsuccess = () => {
+      try {
+        const ledger = mergeRecords(readLegacyLedger(), request.result);
+        const latest = previewNameCorrection(ledger, approved.original.id, approved.name);
+        if (!latest || !sameCorrection(latest, approved)) return;
+        // The IndexedDB row takes precedence over a legacy copy of the same ID.
+        store.put(applyNameCorrection(latest, new Date()));
+        saved = true;
       } catch (error) {
         failure = error;
         transaction.abort();
