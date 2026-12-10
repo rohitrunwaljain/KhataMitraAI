@@ -8,7 +8,7 @@ export function isUdhaarEntry(row: Transaction) {
 
 export function udhaarBalancePaise(ledger: readonly Transaction[], key: string) {
   return ledger.reduce((sum, row) =>
-    isUdhaarEntry(row) && normalizeParty(row.partyName) === key
+    !row.udhaarVoid && isUdhaarEntry(row) && normalizeParty(row.partyName) === key
       ? sum + (row.type === 'udhaar_given' ? 1 : -1) * toPaise(row.amount)
       : sum, 0);
 }
@@ -21,7 +21,7 @@ export function cleanCorrectionName(value: string) {
 export function previewNameCorrection(ledger: readonly Transaction[], id: string, input: string) {
   const original = ledger.find(row => row.id === id);
   const name = cleanCorrectionName(input);
-  if (!original || !isUdhaarEntry(original) || !name || original.partyName === name) return null;
+  if (!original || original.udhaarVoid || !isUdhaarEntry(original) || !name || original.partyName === name) return null;
   const oldKey = normalizeParty(original.partyName);
   const newKey = normalizeParty(name);
   const keys = [...new Set([oldKey, newKey])];

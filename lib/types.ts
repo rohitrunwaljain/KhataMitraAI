@@ -33,6 +33,7 @@ export interface Transaction {
   createdAt: number;
   customerNameEdits?: CustomerNameEdit[];
   udhaarAmountEdits?: UdhaarAmountEdit[];
+  udhaarVoid?: { reason: string; voidedAt: string };
 }
 
 export interface Party {

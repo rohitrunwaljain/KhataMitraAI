@@ -17,6 +17,7 @@ const copy = {
   from: ['From date', 'शुरू की तारीख', 'सुरुवातीची तारीख'],
   to: ['To date', 'आखिरी तारीख', 'शेवटची तारीख'],
   clear: ['Clear filters', 'फ़िल्टर हटाएँ', 'फिल्टर काढा'],
+  voidExcluded: ['Voided entries are shown below and excluded from totals.', 'रद्द एंट्री नीचे दिखती हैं और कुल में शामिल नहीं हैं।', 'रद्द केलेल्या नोंदी खाली दिसतात आणि एकूण रकमेपासून वगळल्या आहेत.'],
   summary: ['Filtered Summary', 'चुने गए लेन-देन का सारांश', 'निवडलेल्या व्यवहारांचा सारांश'],
   invalidRange: ['From date must be on or before To date.', 'शुरू की तारीख आखिरी तारीख या उससे पहले की होनी चाहिए।', 'सुरुवातीची तारीख शेवटच्या तारखेला किंवा त्याआधीची असावी.'],
   noTransactions: ['No transactions found. Try adjusting filters or record a new entry.', 'कोई लेन-देन नहीं मिला। फ़िल्टर बदलें या नई एंट्री दर्ज करें।', 'व्यवहार सापडले नाहीत. फिल्टर बदला किंवा नवीन नोंद करा.'],

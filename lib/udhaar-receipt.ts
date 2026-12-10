@@ -22,7 +22,7 @@ export const receiptCopy = {
 };
 
 export function createRepaymentReceipt(entry: Transaction, language: AppSettings['language']) {
-  if (entry.type !== 'udhaar_repaid' || !entry.partyName?.trim() || !Number.isFinite(entry.amount) || entry.amount < 0.005) return null;
+  if (entry.udhaarVoid || entry.type !== 'udhaar_repaid' || !entry.partyName?.trim() || !Number.isFinite(entry.amount) || entry.amount < 0.005) return null;
   const date = new Date(entry.date);
   if (!Number.isFinite(+date)) return null;
   const locale = language + '-IN';

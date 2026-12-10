@@ -38,7 +38,7 @@ export function answerKhata(transactions: Transaction[], query: KhataQuery, lang
   const date = (d: Date) => d.toLocaleDateString(lang + '-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const dates = date(start) === date(end) ? date(end) : date(start) + ' – ' + date(end);
   const money = new Intl.NumberFormat(lang + '-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 });
-  const history = transactions.filter(tx => new Date(tx.date) <= end &&
+  const history = transactions.filter(tx => !tx.udhaarVoid && new Date(tx.date) <= end &&
     (!party || normalizeParty(tx.partyName) === party));
   const entries = history.filter(tx => new Date(tx.date) >= start &&
     (topic === 'summary' || (topic === 'udhaar' ? tx.type.startsWith('udhaar_') : tx.type === topic)));
