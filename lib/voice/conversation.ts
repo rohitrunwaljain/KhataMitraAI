@@ -18,7 +18,7 @@ import {
   saveFailure,
   type ResponseTemplate,
 } from '../i18n/responses';
-import { normalizeNameText, stripNamePhrase } from './customerName';
+import { hasNameChoice, normalizeNameText, stripNamePhrase } from './customerName';
 import { describeAmountTokens, extractAmountDetailed, isAmountReply, normalizeAmountText, stripAmountCorrection } from '../parser/numbers';
 import { buildDescription, normalize, parseCommand, type ParseResult } from '../parser/parseCommand';
 
@@ -153,6 +153,7 @@ const COMMAND_WORDS = new Set([
 ]);
 
 function extractStandaloneName(text: string): string | undefined {
+  if (hasNameChoice(text)) return undefined;
   const name = stripNamePhrase(normalizeNameText(text))
     .replace(/ (?:ko|ne|se|को|ने|से)(?: (?:udhaa?r|उधार) (?:diya|diye|दिया|दिए))?$/iu, '').trim();
   const words = name.split(/\s+/);

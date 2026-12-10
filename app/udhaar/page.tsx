@@ -23,6 +23,10 @@ function CustomerCard({ customer }: { customer: CustomerUdhaar }) {
         </span>
       </summary>
       <div className="space-y-4 border-t p-4">
+        {customer.excessRepayment > 0 && <p className="rounded-lg bg-muted p-3 text-sm">
+          Recorded repayments exceed recorded credit by <strong>{money.format(customer.excessRepayment)}</strong>.
+          Check the customer name and the entries below.
+        </p>}
         <dl className="grid grid-cols-2 gap-3 text-sm">
           <div><dt>Total credit given</dt><dd className="font-semibold">{money.format(customer.given)}</dd></div>
           <div><dt>Total repaid</dt><dd className="font-semibold">{money.format(customer.repaid)}</dd></div>

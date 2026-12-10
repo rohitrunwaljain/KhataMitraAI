@@ -33,3 +33,14 @@ test('empty and non-Udhaar ledgers show no customer histories', () => {
   assert.deepEqual(getCustomerUdhaarHistory([]), []);
   assert.deepEqual(getCustomerUdhaarHistory([row(1, 'receipt', 'Meena', 100)]), []);
 });
+
+test('an excess repayment stays visible without reducing another customer’s balance', () => {
+  const customers = getCustomerUdhaarHistory([
+    row(1, 'udhaar_given', 'Customer A', 500),
+    row(2, 'udhaar_repaid', 'Customer A', 1000),
+    row(3, 'udhaar_given', 'Customer B', 350),
+  ]);
+  assert.equal(customers[0].balance, 350);
+  assert.equal(customers[1].balance, 0);
+  assert.equal(customers[1].excessRepayment, 500);
+});

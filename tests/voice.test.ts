@@ -682,3 +682,24 @@ test('Receipt entry collects an amount and conflicting incoming payment types re
   assert.equal(machine.getPending()?.amount, 3000);
   assert.equal(saved.length, 0);
 });
+
+test('customer name choice fragments require a fresh name before saving Udhaar', () => {
+  for (const [fragment, name] of [['हुई या फिर ग्राहक', 'ग्राहक'], ['hui ya fir Ramesh', 'Ramesh']]) {
+    let writes = 0;
+    const machine = new ConversationMachine({
+      onSpeak(_, done) { done(); },
+      async onSave() { writes++; return 'unexpected'; },
+      async onQuery() { return { text: '', speech: '' }; },
+    });
+    machine.handleTranscript('Aaj paanch sau udhaar diye');
+    assert.equal(machine.getState(), 'awaiting_name');
+    machine.handleTranscript(fragment);
+    assert.equal(machine.getState(), 'awaiting_name');
+    assert.equal(machine.getPending()?.partyName, undefined);
+    assert.equal(writes, 0);
+    machine.handleTranscript(name);
+    assert.equal(machine.getPending()?.partyName, name);
+    assert.equal(machine.getState(), 'confirming');
+    assert.equal(writes, 0);
+  }
+});
