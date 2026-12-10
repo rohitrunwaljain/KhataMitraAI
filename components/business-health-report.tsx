@@ -140,7 +140,7 @@ export function BusinessHealthReport({
             })}
           </div>
           <Trend report={r} language={language} />
-          <section className={card}>
+          <section id="credit" className={card}>
             <h2 className="font-bold">{c.udhaar}</h2>
             <Metrics
               rows={[
