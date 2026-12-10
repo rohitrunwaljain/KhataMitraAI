@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { ChevronDown, HandCoins } from 'lucide-react';
-import { useTransactions } from '@/hooks/use-transactions';
+import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { CustomerReminder } from '@/components/customer-reminder';
+import type { ReminderLanguage } from '@/lib/udhaar-reminder';
 import { CustomerRepayment } from '@/components/customer-repayment';
 import { calculatePartyBalance, toPaise } from '@/lib/calculations';
 import { getAllTransactions } from '@/lib/db';
@@ -13,7 +15,7 @@ import { filterCustomers, getCustomerUdhaarHistory, type CustomerUdhaar } from '
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 });
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' });
 
-function CustomerCard({ customer, onSave }: { customer: CustomerUdhaar; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   return (
     <details className="group rounded-xl border bg-card shadow-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
@@ -36,6 +38,7 @@ function CustomerCard({ customer, onSave }: { customer: CustomerUdhaar; onSave: 
           <div><dt>Total repaid</dt><dd className="font-semibold">{money.format(customer.repaid)}</dd></div>
         </dl>
         <CustomerRepayment name={customer.name} balance={customer.balance} onSave={onSave} />
+        <CustomerReminder name={customer.name} balance={customer.balance} language={language} />
         <h2 className="text-sm font-semibold">Udhaar history</h2>
         <ul className="divide-y border-t">
           {customer.entries.map(entry => {
@@ -58,6 +61,7 @@ function CustomerCard({ customer, onSave }: { customer: CustomerUdhaar; onSave: 
 
 export default function UdhaarPage() {
   const { transactions, loading, error, saveTransaction, refresh } = useTransactions();
+  const { settings: { language } } = useSettings();
   const [search, setSearch] = useState('');
   const customers = useMemo(() => getCustomerUdhaarHistory(transactions), [transactions]);
   const visible = filterCustomers(customers, search);
@@ -98,7 +102,7 @@ export default function UdhaarPage() {
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? 'No customers match your search.' : 'No named customer Udhaar entries yet.'}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>
