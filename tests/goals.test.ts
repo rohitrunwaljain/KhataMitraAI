@@ -88,6 +88,8 @@ test('voice goal setting reads back the amount, then writes only on confirmation
   for (const [lang, text, reply, period, paise] of [
     ['en', 'Set weekly sales goal to 10,000', 'yes', 'week', 1000000],
     ['hi', 'इस हफ्ते की बिक्री का लक्ष्य दस हज़ार रुपये रखो', 'हाँ', 'week', 1000000],
+    ['hi', 'इस महीने बिक्री का लक्ष्य दो लाख रुपये तय करो', 'हाँ', 'month', 20000000],
+    ['hi', 'इस महीने बिक्री का लक्ष्य दो लाख रुपये तय करें।', 'हाँ', 'month', 20000000],
     ['mr', 'या महिन्यात विक्रीचे उद्दिष्ट वीस हजार रुपये ठेवा', 'हो', 'month', 2000000],
   ] as const) {
     const saves: unknown[] = [];
@@ -122,7 +124,7 @@ test('ambiguous edits and conflicting confirms do not write, and cancellation pr
   });
   machine.handleTranscript('Aaj paanch hazaar udhaar diye');
   const pending = structuredClone(machine.getPending());
-  for (const command of ['Set sales goal to 10000', 'Set weekly sales goal to -300', 'Set monthly target to 3 or 5']) {
+  for (const command of ['Set sales goal to 10000', 'Set weekly sales goal to -300', 'Set monthly target to 3 or 5', 'इस महीने बिक्री का लक्ष्य दो लाख रुपये तय मत करो']) {
     machine.handleTranscript(command);
     assert.equal(machine.getState(), 'awaiting_name');
     assert.deepEqual(machine.getPending(), pending);

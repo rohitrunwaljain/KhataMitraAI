@@ -4,7 +4,7 @@ import { extractAmountDetailed, isAmountReply } from './numbers';
 export function parseGoalCommand(text: string): { period: GoalPeriod; paise: number } | 'invalid' | undefined {
   const q = text.normalize().toLowerCase();
   const goal = /\b(?:sales (?:goals?|target)|(?:weekly|monthly) (?:goal|target))\b|बिक्री(?:\s+का)?\s+(?:लक्ष्य|लक्ष्?|लक्श्य|लक्षय)(?![\p{L}\p{M}])|विक्री(?:चे|चं)?\s+(?:उद्दिष्ट|लक्ष्य)/u;
-  const action = /\b(?:set|change|update|edit)\b|रखो|रखें|ठेवा?|ठरवा?|(?:तय|बदल|सेव|जतन)\s*(?:कर|करें|करा)/u;
+  const action = /\b(?:set|change|update|edit)\b|रखो|रखें|ठेवा?|ठरवा?|(?:तय|बदल|सेव|जतन)\s*(?:करें|करो|करा|कर)(?![\p{L}\p{M}])/u;
   if (!goal.test(q)) return;
   const explicitWrite = action.test(q);
   // A spoken goal and amount can be complete even if recognition drops the
@@ -13,7 +13,7 @@ export function parseGoalCommand(text: string): { period: GoalPeriod; paise: num
       !extractAmountDetailed(q.replace(goal, ' ')))) return;
   const week = /\b(?:week|weekly|haft\w*)\b|हफ्त|हफ़्त|सप्ताह|आठवड/u.test(q);
   const month = /\b(?:month|monthly|mahin\w*)\b|महीन|महिन|माह/u.test(q);
-  if (week === month || /\b(?:last|previous|next|not|don't|cancel)\b|पिछल|अगल|मागील|पुढील|मत रख|नको/u.test(q)) return 'invalid';
+  if (week === month || /\b(?:last|previous|next|not|don't|cancel)\b|पिछल|अगल|मागील|पुढील|(?:^|\s)मत(?:\s|$)|नको/u.test(q)) return 'invalid';
   // Validate the entire remaining phrase so an unknown number word cannot
   // silently turn "twenty thousand" into "one thousand".
   const marathi: Record<string, string> = {
