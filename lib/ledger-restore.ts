@@ -19,7 +19,13 @@ function isTransaction(value: unknown): value is Transaction {
     (value.partyName === undefined || typeof value.partyName === 'string') &&
     (value.category === undefined || typeof value.category === 'string') &&
     (value.paymentMethod === undefined || paymentMethods.includes(value.paymentMethod as PaymentMethod)) &&
-    Object.keys(value).every(key => fields.some(field => field === key));
+    (value.customerNameEdits === undefined || (Array.isArray(value.customerNameEdits) &&
+      value.customerNameEdits.every(edit => isRecord(edit) &&
+        (edit.from === null || typeof edit.from === 'string') &&
+        typeof edit.to === 'string' && !!edit.to.trim() &&
+        typeof edit.editedAt === 'string' && Number.isFinite(Date.parse(edit.editedAt)) &&
+        Object.keys(edit).every(key => ['from', 'to', 'editedAt'].includes(key))))) &&
+    Object.keys(value).every(key => key === 'customerNameEdits' || fields.some(field => field === key));
 }
 
 export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
@@ -42,6 +48,13 @@ export function parseLedgerBackup(json: string): { exportedAt: string; transacti
   return { exportedAt: value.exportedAt, transactions };
 }
 
+export function sameTransaction(a: Transaction, b: Transaction) {
+  const edits = a.customerNameEdits ?? [];
+  const other = b.customerNameEdits ?? [];
+  return fields.every(field => a[field] === b[field]) && edits.length === other.length &&
+    edits.every((edit, i) => edit.from === other[i].from && edit.to === other[i].to && edit.editedAt === other[i].editedAt);
+}
+
 export function planLedgerRestore(incoming: readonly Transaction[], existing: readonly Transaction[]) {
   const ledger = new Map(existing.map(entry => [entry.id, entry]));
   const additions: Transaction[] = [];
@@ -50,7 +63,7 @@ export function planLedgerRestore(incoming: readonly Transaction[], existing: re
   for (const row of incoming) {
     const saved = ledger.get(row.id);
     if (!saved) additions.push(row);
-    else if (fields.every(field => saved[field] === row[field])) duplicates.push(row.id);
+    else if (sameTransaction(saved, row)) duplicates.push(row.id);
     else conflicts.push(row.id);
   }
   return { additions, duplicates, conflicts };

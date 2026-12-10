@@ -9,6 +9,12 @@ export type TransactionType =
 
 export type PaymentMethod = 'cash' | 'upi' | 'card' | 'cheque' | 'credit' | 'other';
 
+export interface CustomerNameEdit {
+  from: string | null;
+  to: string;
+  editedAt: string;
+}
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -19,6 +25,7 @@ export interface Transaction {
   category?: string;
   date: string;
   createdAt: number;
+  customerNameEdits?: CustomerNameEdit[];
 }
 
 export interface Party {
