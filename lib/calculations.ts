@@ -1,3 +1,4 @@
+import { addDays, parseISO } from 'date-fns';
 import type { Transaction } from './types';
 
 export interface DashboardStats {
@@ -150,17 +151,19 @@ export function filterTransactions(
   transactions: Transaction[],
   filters: { search?: string; type?: string | null; fromDate?: string | null; toDate?: string | null },
 ): Transaction[] {
+  const start = filters.fromDate ? +parseISO(filters.fromDate) : -Infinity;
+  // The end date is inclusive in the device's local calendar.
+  const end = filters.toDate ? +addDays(parseISO(filters.toDate), 1) : Infinity;
+  const query = filters.search?.trim().toLowerCase();
   return transactions.filter((tx) => {
     if (filters.type && tx.type !== filters.type) return false;
-    if (filters.fromDate && tx.date < filters.fromDate) return false;
-    if (filters.toDate && tx.date > filters.toDate + 'T23:59:59') return false;
-    if (filters.search) {
-      const q = filters.search.toLowerCase();
+    if ((filters.fromDate || filters.toDate) && !(Date.parse(tx.date) >= start && Date.parse(tx.date) < end)) return false;
+    if (query) {
       const matches =
-        tx.description.toLowerCase().includes(q) ||
-        (tx.partyName?.toLowerCase().includes(q) ?? false) ||
-        tx.type.toLowerCase().includes(q) ||
-        String(tx.amount).includes(q);
+        tx.description.toLowerCase().includes(query) ||
+        (tx.partyName?.toLowerCase().includes(query) ?? false) ||
+        tx.type.toLowerCase().includes(query) ||
+        String(tx.amount).includes(query);
       if (!matches) return false;
     }
     return true;
