@@ -1,7 +1,8 @@
+import { isUdhaarDueDate } from './udhaar-due-dates';
 import { applyUdhaarVoid, previewUdhaarVoid, sameUdhaarVoid, type UdhaarVoidReview } from "./udhaar-void";
 import { applyAmountCorrection, previewAmountCorrection, sameAmountCorrection, type AmountCorrection } from './udhaar-amount-correction';
 import { applyNameCorrection, previewNameCorrection, sameCorrection, type NameCorrection } from './udhaar-name-correction';
-import { planLedgerRestore, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
+import { planLedgerRestore, sameTransaction, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
 import type { Transaction, Party, AppSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
 
@@ -315,5 +316,17 @@ export function saveUdhaarVoid(approved: UdhaarVoidReview) {
   return commitUdhaarCorrection(ledger => {
     const latest = previewUdhaarVoid(ledger, approved.original.id, approved.reason, Boolean(approved.original.udhaarVoid));
     return latest && sameUdhaarVoid(latest, approved) ? applyUdhaarVoid(latest, new Date()) : null;
+  });
+}
+
+export function saveUdhaarDueDate(original: Transaction, dueDate: string) {
+  return commitUdhaarCorrection(ledger => {
+    const latest = ledger.find(entry => entry.id === original.id);
+    if (!latest || latest.type !== 'udhaar_given' || latest.udhaarVoid || !sameTransaction(latest, original)) return null;
+    if (dueDate && !isUdhaarDueDate(dueDate)) return null;
+    const updated = { ...latest };
+    if (dueDate) updated.udhaarDueDate = dueDate;
+    else delete updated.udhaarDueDate;
+    return updated;
   });
 }

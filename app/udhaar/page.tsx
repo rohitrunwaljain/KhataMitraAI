@@ -1,10 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
+import { UdhaarDueDate } from '@/components/udhaar-due-date';
+import { localUdhaarDay, outstandingCreditByEntry } from '@/lib/udhaar-due-dates';
 import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
 import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
@@ -19,8 +21,10 @@ import { Card } from '@/components/ui/card';
 import { filterCustomers, getCustomerUdhaarHistory, type CustomerUdhaar } from '@/lib/udhaar-history';
 
 
-function CustomerCard({ customer, language, ledger, refresh, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function CustomerCard({ customer, language, ledger, refresh, now, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; now: Date; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   const c = ledgerLabels(language);
+  const outstanding = useMemo(() => outstandingCreditByEntry(customer.entries, now), [customer.entries, now]);
+  const today = localUdhaarDay(now);
   const date = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
   return (
     <details className="group rounded-xl border bg-card shadow-sm">
@@ -48,6 +52,11 @@ function CustomerCard({ customer, language, ledger, refresh, onSave }: { custome
           <h2 className="text-sm font-semibold">{c.text('history')}</h2>
           <PdfDownloadButton language={language} size="compact" getDocument={() => customerStatementPdf(customer, language)} />
         </div>
+        {customer.entries.some(entry => entry.udhaarDueDate && !entry.udhaarVoid) && <p className="text-xs text-muted-foreground">
+          {{ en: 'For due dates, recorded repayments cover the oldest credit entries first.',
+            hi: 'देय तारीखों के लिए दर्ज भुगतान पहले सबसे पुराने उधार में गिना जाता है।',
+            mr: 'देय तारखांसाठी नोंदवलेली परतफेड आधी सर्वात जुन्या उधारीत धरली जाते.' }[language]}
+        </p>}
         <ul className="divide-y border-t">
           {customer.entries.map(entry => {
             const entryDate = new Date(entry.date);
@@ -59,6 +68,8 @@ function CustomerCard({ customer, language, ledger, refresh, onSave }: { custome
                 </p>
               </div>
               <span className="font-semibold tabular-nums">{c.money(entry.amount)}</span>
+              <UdhaarDueDate entry={entry} language={language} refresh={refresh}
+                outstandingPaise={outstanding.get(entry.id)} today={today} />
               <VoidedEntryNote entry={entry} language={language} />
               {entry.udhaarVoid ? <UdhaarVoid entry={entry} ledger={ledger} language={language} refresh={refresh} /> :
                 entry.type === 'udhaar_repaid' && <CustomerReceipt entry={entry} language={language} />}
@@ -75,6 +86,11 @@ export default function UdhaarPage() {
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const customers = useMemo(() => getCustomerUdhaarHistory(ledger), [ledger]);
   const visible = filterCustomers(customers, search);
   const totalOutstanding = customers.reduce((sum, customer) => sum + customer.balance, 0);
@@ -114,7 +130,7 @@ export default function UdhaarPage() {
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} now={now} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>

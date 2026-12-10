@@ -34,6 +34,7 @@ export interface Transaction {
   customerNameEdits?: CustomerNameEdit[];
   udhaarAmountEdits?: UdhaarAmountEdit[];
   udhaarRestorations?: { reason: string; voidedAt: string; restoreReason: string; restoredAt: string }[];
+  udhaarDueDate?: string;
   udhaarVoid?: { reason: string; voidedAt: string };
 }
 

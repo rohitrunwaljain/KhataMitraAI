@@ -6,6 +6,7 @@ import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { bahiKhataPdf } from '@/lib/pdf-reports';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { UdhaarDueDate } from '@/components/udhaar-due-date';
 import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
 import { UdhaarCorrection } from '@/components/udhaar-correction';
 import { isUdhaarEntry } from '@/lib/udhaar-name-correction';
@@ -165,6 +166,7 @@ export default function KhataPage() {
               transactions={filtered}
               renderAction={entry => isUdhaarEntry(entry) ? (
                 <div className="w-full space-y-2">
+                  <UdhaarDueDate entry={entry} language={language} refresh={refresh} />
                   <VoidedEntryNote entry={entry} language={language} />
                   {!entry.udhaarVoid && <>
                     <UdhaarCorrection field="name" entry={entry} ledger={ledger} language={language} refresh={refresh} />
