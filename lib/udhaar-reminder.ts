@@ -21,7 +21,7 @@ export const reminderCopy = {
     copied: 'संदेश कॉपी हो गया।',
     manual: 'संदेश चुन लिया गया है। अपने डिवाइस का कॉपी विकल्प इस्तेमाल करें।',
     message: (name: string, amount: string) =>
-      `नमस्ते ${name}, हमारे खाते में ${amount} बाकी दिख रहा है। अगर आपने भुगतान कर दिया है, तो कृपया बता दें। धन्यवाद।`,
+      `Namaste, ${name}! Hamare khate mein ${amount} udhaar baaki dikh raha hai. Apna baaki bhugtan karke sahyog kariye. Agar aapne bhugtan kar diya hai, to bata dijiye. Dhanyawad. Jai Hind!`,
   },
   mr: {
     review: 'आठवण संदेश पहा',
