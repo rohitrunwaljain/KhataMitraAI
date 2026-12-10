@@ -53,3 +53,38 @@ test('backup and restore preserve void status and compare older active versions 
   assert.deepEqual(planLedgerRestore(stored, [edited]).duplicates, [edited.id]);
   assert.deepEqual(planLedgerRestore([paid], stored).conflicts, [edited.id]);
 });
+
+test('restoring a repayment reactivates its original ID and amount and preserves all audit cycles', () => {
+  const voided = applyUdhaarVoid(previewUdhaarVoid([credit, paid], paid.id, 'Duplicate')!, now);
+  const review = previewUdhaarVoid([credit, voided], paid.id, ' Verified ', true)!;
+  assert.deepEqual([review.before, review.after], [100000, 50000]);
+  assert.equal(previewUdhaarVoid([credit, paid], paid.id, 'Already active', true), null);
+  assert.equal(previewUdhaarVoid([credit, voided], paid.id, '  ', true), null);
+  assert.equal(sameUdhaarVoid(review, previewUdhaarVoid([voided], paid.id, 'Verified', true)!), false);
+  const restoredAt = new Date(+now + 1000);
+  const restored = applyUdhaarVoid(review, restoredAt);
+  assert.deepEqual(restored, {
+    ...paid,
+    udhaarRestorations: [{
+      ...voided.udhaarVoid, restoreReason: 'Verified', restoredAt: restoredAt.toISOString(),
+    }],
+  });
+  assert.equal(getCustomerUdhaarHistory([credit, restored])[0].balance, 500);
+  assert.ok(createRepaymentReceipt(restored, 'en'));
+  assert.equal(businessHealth([credit, restored], 'today', now).count, 2);
+  const voidedAgain = applyUdhaarVoid(previewUdhaarVoid([credit, restored], paid.id, 'Second review')!, restoredAt);
+  const restoredAgain = applyUdhaarVoid(previewUdhaarVoid([credit, voidedAgain], paid.id, 'Confirmed', true)!, restoredAt);
+  assert.equal(restoredAgain.udhaarRestorations?.length, 2);
+  const parsed = parseLedgerBackup(createLedgerBackup([restoredAgain], restoredAt).json).transactions;
+  assert.deepEqual(parsed, [restoredAgain]);
+  assert.deepEqual(planLedgerRestore(parsed, [restored]).conflicts, [paid.id]);
+});
+
+test('restoring credit increases the signed balance and rejects malformed restore audit data', () => {
+  const voided = applyUdhaarVoid(previewUdhaarVoid([credit, paid], credit.id, 'Review')!, now);
+  const review = previewUdhaarVoid([voided, paid], credit.id, 'Verified', true)!;
+  assert.deepEqual([review.before, review.after], [-50000, 50000]);
+  const restored = applyUdhaarVoid(review, now);
+  restored.udhaarRestorations![0].restoredAt = 'invalid';
+  assert.throws(() => parseLedgerBackup(createLedgerBackup([restored], now).json), /Invalid transaction/);
+});

@@ -35,7 +35,14 @@ function isTransaction(value: unknown): value is Transaction {
       isRecord(value.udhaarVoid) && typeof value.udhaarVoid.reason === 'string' && !!value.udhaarVoid.reason.trim() &&
       typeof value.udhaarVoid.voidedAt === 'string' && Number.isFinite(Date.parse(value.udhaarVoid.voidedAt)) &&
       Object.keys(value.udhaarVoid).every(key => key === 'reason' || key === 'voidedAt'))) &&
-    Object.keys(value).every(key => key === 'udhaarVoid' || key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
+    (value.udhaarRestorations === undefined || ((value.type === 'udhaar_given' || value.type === 'udhaar_repaid') &&
+      Array.isArray(value.udhaarRestorations) && value.udhaarRestorations.every(event => isRecord(event) &&
+        typeof event.reason === 'string' && !!event.reason.trim() &&
+        typeof event.voidedAt === 'string' && Number.isFinite(Date.parse(event.voidedAt)) &&
+        typeof event.restoreReason === 'string' && !!event.restoreReason.trim() &&
+        typeof event.restoredAt === 'string' && Number.isFinite(Date.parse(event.restoredAt)) &&
+        Object.keys(event).every(key => ['reason', 'voidedAt', 'restoreReason', 'restoredAt'].includes(key))))) &&
+    Object.keys(value).every(key => key === 'udhaarRestorations' || key === 'udhaarVoid' || key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
 }
 
 export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
@@ -66,6 +73,12 @@ export function sameTransaction(a: Transaction, b: Transaction) {
   return fields.every(field => a[field] === b[field]) &&
     sameEdits(a.customerNameEdits, b.customerNameEdits) &&
     sameEdits(a.udhaarAmountEdits, b.udhaarAmountEdits) &&
+    (a.udhaarRestorations ?? []).length === (b.udhaarRestorations ?? []).length &&
+    (a.udhaarRestorations ?? []).every((event, i) => {
+      const other = b.udhaarRestorations![i];
+      return event.reason === other.reason && event.voidedAt === other.voidedAt &&
+        event.restoreReason === other.restoreReason && event.restoredAt === other.restoredAt;
+    }) &&
     a.udhaarVoid?.reason === b.udhaarVoid?.reason && a.udhaarVoid?.voidedAt === b.udhaarVoid?.voidedAt;
 }
 
