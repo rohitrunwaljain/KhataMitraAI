@@ -1,3 +1,4 @@
+import { reminderHistoryKey } from './udhaar-reminder-history';
 import { isUdhaarDueDate } from './udhaar-due-dates';
 import { applyUdhaarVoid, previewUdhaarVoid, sameUdhaarVoid, type UdhaarVoidReview } from "./udhaar-void";
 import { applyAmountCorrection, previewAmountCorrection, sameAmountCorrection, type AmountCorrection } from './udhaar-amount-correction';
@@ -211,6 +212,7 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
 export async function clearAllData(): Promise<void> {
   await clearAllTransactions();
   await clearAllParties();
+  if (typeof localStorage !== 'undefined') localStorage.removeItem(reminderHistoryKey);
 }
 
 export function generateId(): string {

@@ -2,7 +2,9 @@ import { MessageCircle } from 'lucide-react';
 import { CopyableDraft } from '@/components/copyable-draft';
 import { createDueDateReminder, dueReminderCopy, reminderCopy } from '@/lib/udhaar-reminder';
 import { ledgerLabels, type LedgerLanguage } from '@/lib/i18n/ledger';
-import { collectionPeriods, summarizeUdhaarCollections } from '@/lib/udhaar-collections';
+import { reminderHistoryLabels } from '@/components/udhaar-reminder-history';
+import type { ReminderRecord } from '@/lib/udhaar-reminder-history';
+import { collectionPeriods, summarizeUdhaarCollections, type CollectionPeriod, type CollectionCustomer } from '@/lib/udhaar-collections';
 
 const labels = {
   en: {
@@ -28,13 +30,17 @@ const tones = {
   upcoming: 'border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100',
 };
 
-export function UdhaarCollections({ groups, language, openCustomer }: {
+export function UdhaarCollections({ groups, language, openCustomer, history, markSent }: {
   groups: ReturnType<typeof summarizeUdhaarCollections>;
   language: LedgerLanguage;
   openCustomer: (key: string) => void;
+  history: ReadonlyMap<string, ReminderRecord[]>;
+  markSent: (customer: CollectionCustomer, period: CollectionPeriod) => void;
 }) {
   const t = labels[language];
   const c = ledgerLabels(language);
+  const sent = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
+  const historyLabels = reminderHistoryLabels[language];
   const dates = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium', timeZone: 'UTC' });
   return <section aria-labelledby="udhaar-collections-title" className="space-y-2">
     <h2 id="udhaar-collections-title" className="font-semibold">{t.title}</h2>
@@ -48,24 +54,32 @@ export function UdhaarCollections({ groups, language, openCustomer }: {
             <span className="block font-bold tabular-nums">{c.money(group.totalPaise / 100)}</span>
           </summary>
           {group.customers.length ? <ul className="space-y-2 px-3 pb-3">
-            {group.customers.map(customer => <li key={customer.key} className="space-y-2">
-              <button type="button" className="w-full break-words rounded-md border border-current p-2 text-start text-sm focus-visible:outline focus-visible:outline-2"
-                onClick={() => openCustomer(customer.key)}>
-                <span className="block font-semibold underline">{customer.name}</span>
-                <span>{c.money(customer.amountPaise / 100)} · <time dateTime={customer.firstDueDate}>
-                  {dates.format(new Date(customer.firstDueDate))}
-                </time></span>
-              </button>
-              <CopyableDraft
-                key={JSON.stringify([language, customer.name, [...customer.amountsByDate]])}
-                message={createDueDateReminder(customer, period, language)}
-                copy={{ ...reminderCopy[language], review: dueReminderCopy[language].review }}
-                language={language}
-                variant="reminder"
-                icon={<MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0" />}
-                editable
-              />
-            </li>)}
+            {group.customers.map(customer => {
+              const last = history.get(customer.key)?.[0];
+              return <li key={customer.key} className="space-y-2">
+                <button type="button" className="w-full break-words rounded-md border border-current p-2 text-start text-sm focus-visible:outline focus-visible:outline-2"
+                  onClick={() => openCustomer(customer.key)}>
+                  <span className="block font-semibold underline">{customer.name}</span>
+                  <span>{c.money(customer.amountPaise / 100)} · <time dateTime={customer.firstDueDate}>
+                    {dates.format(new Date(customer.firstDueDate))}
+                  </time></span>
+                </button>
+                {last && <p className="text-xs">{historyLabels.last}{' · '}
+                  <time dateTime={last.sentAt}>{sent.format(new Date(last.sentAt))}</time>
+                </p>}
+                <CopyableDraft
+                  key={JSON.stringify([language, customer.name, [...customer.amountsByDate]])}
+                  message={createDueDateReminder(customer, period, language)}
+                  copy={{ ...reminderCopy[language], review: dueReminderCopy[language].review }}
+                  language={language}
+                  variant="reminder"
+                  icon={<MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                  markSent={{ label: historyLabels.mark, saved: historyLabels.saved, error: historyLabels.error,
+                    record: () => markSent(customer, period) }}
+                  editable
+                />
+              </li>;
+            })}
           </ul> : <p className="px-3 pb-3 text-sm">{t.empty}</p>}
         </details>;
       })}
