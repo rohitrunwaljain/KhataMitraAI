@@ -10,12 +10,13 @@ const action = 'inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 tex
 const green = 'bg-[#25D366] text-[#10271A] hover:bg-[#20BE5C] focus-visible:outline-emerald-800';
 const outline = 'border border-navy bg-card text-navy hover:bg-secondary focus-visible:outline-navy';
 
-export function CopyableDraft({ message, copy, language, variant, rows = 4, icon, extraAction }: {
+export function CopyableDraft({ message, copy, language, variant, rows = 4, icon, extraAction, editable = false }: {
   message: string;
   copy: CopyLabels;
   language: AppSettings['language'];
   variant: 'reminder' | 'receipt';
   rows?: number;
+  editable?: boolean;
   icon: React.ReactNode;
   extraAction?: React.ReactNode;
 }) {
@@ -23,6 +24,8 @@ export function CopyableDraft({ message, copy, language, variant, rows = 4, icon
   const buttonClass = action + ' ' + (isReminder ? green : outline);
   const reviewClass = isReminder ? buttonClass : action +
     ' border border-sky-300 bg-sky-100 text-sky-950 hover:bg-sky-200 focus-visible:outline-sky-700';
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? message;
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'copied' | 'manual' | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -41,17 +44,18 @@ export function CopyableDraft({ message, copy, language, variant, rows = 4, icon
 
   return (
     <div lang={language} className="space-y-2">
-      <button ref={button} type="button" className={reviewClass} aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => { setStatus(null); setOpen(!open); }}>
+      <button ref={button} type="button" className={reviewClass + " max-w-full whitespace-normal text-start"} aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={() => { setStatus(null); setDraft(null); setOpen(!open); }}>
         {icon}{copy.review}
       </button>
       {open && <div id={id} className={'space-y-2 rounded-xl border p-3 ' + (isReminder
         ? 'border-emerald-300 bg-emerald-50 text-[#10271A]' : 'bg-card text-foreground')}>
         <label htmlFor={id + '-draft'} className="block text-sm font-semibold">{copy.preview}</label>
-        <textarea ref={field} id={id + '-draft'} readOnly rows={rows} value={message}
+        <textarea ref={field} id={id + '-draft'} readOnly={!editable} rows={rows} value={text}
+          onChange={editable ? event => { setDraft(event.target.value); setStatus(null); } : undefined}
           className={'block w-full rounded-md border bg-white p-2 text-sm leading-relaxed ' + (isReminder ? 'border-emerald-400' : 'border-input')} />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className={buttonClass} onClick={() => void copyDraft(message)}>
+          <button type="button" className={buttonClass} disabled={!text.trim()} onClick={() => void copyDraft(text)}>
             <Copy aria-hidden="true" className="h-4 w-4 shrink-0" />{copy.copy}
           </button>
           {extraAction}

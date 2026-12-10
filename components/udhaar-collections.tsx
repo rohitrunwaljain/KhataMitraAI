@@ -1,3 +1,6 @@
+import { MessageCircle } from 'lucide-react';
+import { CopyableDraft } from '@/components/copyable-draft';
+import { createDueDateReminder, dueReminderCopy, reminderCopy } from '@/lib/udhaar-reminder';
 import { ledgerLabels, type LedgerLanguage } from '@/lib/i18n/ledger';
 import { collectionPeriods, summarizeUdhaarCollections } from '@/lib/udhaar-collections';
 
@@ -45,7 +48,7 @@ export function UdhaarCollections({ groups, language, openCustomer }: {
             <span className="block font-bold tabular-nums">{c.money(group.totalPaise / 100)}</span>
           </summary>
           {group.customers.length ? <ul className="space-y-2 px-3 pb-3">
-            {group.customers.map(customer => <li key={customer.key}>
+            {group.customers.map(customer => <li key={customer.key} className="space-y-2">
               <button type="button" className="w-full break-words rounded-md border border-current p-2 text-start text-sm focus-visible:outline focus-visible:outline-2"
                 onClick={() => openCustomer(customer.key)}>
                 <span className="block font-semibold underline">{customer.name}</span>
@@ -53,6 +56,15 @@ export function UdhaarCollections({ groups, language, openCustomer }: {
                   {dates.format(new Date(customer.firstDueDate))}
                 </time></span>
               </button>
+              <CopyableDraft
+                key={JSON.stringify([language, customer.name, [...customer.amountsByDate]])}
+                message={createDueDateReminder(customer, period, language)}
+                copy={{ ...reminderCopy[language], review: dueReminderCopy[language].review }}
+                language={language}
+                variant="reminder"
+                icon={<MessageCircle aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                editable
+              />
             </li>)}
           </ul> : <p className="px-3 pb-3 text-sm">{t.empty}</p>}
         </details>;

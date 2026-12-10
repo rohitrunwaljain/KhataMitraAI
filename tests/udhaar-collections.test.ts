@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeUdhaarCollections } from '../lib/udhaar-collections';
+import { createDueDateReminder } from '../lib/udhaar-reminder';
 import { outstandingCreditByEntry } from '../lib/udhaar-due-dates';
 import { filterCustomers, getCustomerUdhaarHistory } from '../lib/udhaar-history';
 import type { Transaction } from '../lib/types';
@@ -47,4 +48,25 @@ test('ignores unnamed, undated, paid, voided and future credits', () => {
     { ...paid, id: 'void', udhaarVoid: { reason: 'Duplicate', voidedAt: now.toISOString() } },
   ]);
   assert.deepEqual(Object.values(groups).map(group => group.totalPaise), [0, 0, 0]);
+});
+
+test('due-date reminders use only the selected group and aggregate matching dates after repayments', () => {
+  const first = credit('a', 'Demo', 100.35, '2026-11-01', '2026-12-02');
+  const entries = [
+    first,
+    credit('b', 'Demo', 20.45, '2026-11-02', '2026-12-02'),
+    credit('c', 'Demo', 60, '2026-11-03', '2026-12-08'),
+    credit('d', 'Demo', 500, '2026-11-04', today),
+    credit('e', 'Demo', 250, '2026-11-05', '2026-12-13'),
+    { ...first, id: 'repayment', amount: 50.10, type: 'udhaar_repaid' as const, udhaarDueDate: undefined },
+  ];
+  const groups = report(entries);
+  const overdue = groups.overdue.customers[0];
+  assert.deepEqual(Object.fromEntries(overdue.amountsByDate), { '2026-12-02': 7070, '2026-12-08': 6000 });
+  const english = createDueDateReminder(overdue, 'overdue', 'en');
+  assert.match(english, /Hi Demo.*Past due: ₹130.7 outstanding/);
+  assert.match(english, /2 December 2026 · ₹70.7\n8 December 2026 · ₹60/);
+  assert.doesNotMatch(english, /₹500|₹250/);
+  assert.match(createDueDateReminder(groups.today.customers[0], 'today', 'hi'), /आज भुगतान देय है: ₹500/);
+  assert.match(createDueDateReminder(groups.upcoming.customers[0], 'upcoming', 'mr'), /येणारी देयके: ₹[२५०250]+/);
 });

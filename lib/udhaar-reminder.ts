@@ -1,3 +1,4 @@
+import type { CollectionCustomer, CollectionPeriod } from './udhaar-collections';
 import type { AppSettings } from './types';
 
 export type ReminderLanguage = AppSettings['language'];
@@ -38,8 +39,45 @@ export const reminderCopy = {
 export function createUdhaarReminder(name: string, balance: number, language: ReminderLanguage) {
   const customer = name.trim();
   if (!customer || !Number.isFinite(balance) || balance < 0.005) return null;
-  const amount = new Intl.NumberFormat(language + '-IN', {
+  return reminderCopy[language].message(customer, formatReminderAmount(balance, language));
+}
+
+function formatReminderAmount(balance: number, language: ReminderLanguage) {
+  return new Intl.NumberFormat(language + '-IN', {
     style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2,
   }).format(balance);
-  return reminderCopy[language].message(customer, amount);
+}
+
+export const dueReminderCopy = {
+  en: {
+    review: 'Review Due-Date Reminder',
+    status: { overdue: 'Past due', today: 'Due today', upcoming: 'Upcoming' },
+    intro: (name: string, status: string, total: string) => `Hi ${name}, here’s your Udhaar payment reminder. ${status}: ${total} outstanding.`,
+    outro: 'If you’ve already paid, please let us know. Thank you.',
+  },
+  hi: {
+    review: 'देय तारीख का संदेश देखें',
+    status: { overdue: 'भुगतान की तारीख बीत गई', today: 'आज भुगतान देय है', upcoming: 'आने वाले भुगतान' },
+    intro: (name: string, status: string, total: string) => `नमस्ते ${name}! यह आपके उधार भुगतान की याद दिलाने के लिए है। ${status}: ${total} बाकी है।`,
+    outro: 'अगर आपने भुगतान कर दिया है, तो कृपया बता दें। धन्यवाद। जय हिंद!',
+  },
+  mr: {
+    review: 'देय तारखेचा संदेश पहा',
+    status: { overdue: 'परतफेडीची तारीख उलटली', today: 'आज परतफेड देय आहे', upcoming: 'येणारी देयके' },
+    intro: (name: string, status: string, total: string) => `नमस्कार ${name}! ही तुमच्या उधारीच्या परतफेडीची आठवण आहे. ${status}: ${total} बाकी आहे.`,
+    outro: 'तुम्ही पैसे भरले असतील तर कृपया कळवा. धन्यवाद.',
+  },
+};
+
+export function createDueDateReminder(customer: CollectionCustomer, period: CollectionPeriod, language: ReminderLanguage) {
+  const copy = dueReminderCopy[language];
+  const dates = new Intl.DateTimeFormat(language + '-IN', { dateStyle: 'long', timeZone: 'UTC' });
+  const money = (paise: number) => formatReminderAmount(paise / 100, language);
+  const lines = [...customer.amountsByDate].sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, paise]) => `${dates.format(new Date(date))} · ${money(paise)}`);
+  return [
+    copy.intro(customer.name, copy.status[period], money(customer.amountPaise)),
+    lines.join('\n'),
+    copy.outro,
+  ].join('\n\n');
 }
