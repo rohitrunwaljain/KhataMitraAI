@@ -19,11 +19,12 @@ import { NativeSpeechTest } from '@/components/native-speech-test';
 import { IndianAmountTest } from '@/components/indian-amount-test';
 import { CustomerNameTest } from '@/components/customer-name-test';
 import { LedgerBackupDownload } from '@/components/ledger-backup-download';
+import { LedgerBackupRestore } from '@/components/ledger-backup-restore';
 import { Logo } from '@/components/logo';
 
 export default function ProfilePage() {
   const { settings, update } = useSettings();
-  const { transactions, clearAll, loading, error } = useTransactions();
+  const { transactions, clearAll, loading, error, refresh } = useTransactions();
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
@@ -282,6 +283,7 @@ export default function ProfilePage() {
             </div>
             <div className="space-y-3">
               <LedgerBackupDownload count={transactions.length} loading={loading} error={error} />
+              <LedgerBackupRestore onRestored={refresh} />
               <div className="flex items-center justify-between pt-3 border-t border-border">
                 <div>
                   <p className="text-sm font-medium text-destructive">Reset All Data</p>

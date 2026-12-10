@@ -1,3 +1,4 @@
+import { planLedgerRestore, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
 import type { Transaction, Party, AppSettings } from './types';
 import { DEFAULT_SETTINGS } from './types';
 
@@ -222,4 +223,46 @@ export function reportStorageAvailable() {
   } catch {
     return false;
   }
+}
+
+function readLegacyForRestore(): Transaction[] {
+  const raw = localStorage.getItem(LS_TX_KEY);
+  const value: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(value) || value.some(row => !row || typeof row.id !== 'string')) {
+    throw new Error('Could not read the full ledger');
+  }
+  return value as Transaction[];
+}
+
+export async function previewLedgerRestore(incoming: readonly Transaction[]): Promise<LedgerRestorePlan> {
+  const primary = await tx<Transaction[]>(TX_STORE, 'readonly', store => store.getAll());
+  return planLedgerRestore(incoming, mergeRecords(readLegacyForRestore(), primary));
+}
+
+export async function restoreLedgerBackup(incoming: readonly Transaction[], approved: LedgerRestorePlan) {
+  const db = await openDB();
+  return new Promise<{ status: 'saved' | 'changed'; plan: LedgerRestorePlan }>((resolve, reject) => {
+    const transaction = db.transaction(TX_STORE, 'readwrite');
+    const store = transaction.objectStore(TX_STORE);
+    const request = store.getAll();
+    let result: { status: 'saved' | 'changed'; plan: LedgerRestorePlan };
+    let failure: unknown;
+    transaction.oncomplete = () => resolve(result);
+    transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Restore aborted'));
+    request.onsuccess = () => {
+      try {
+        const plan = planLedgerRestore(incoming, mergeRecords(readLegacyForRestore(), request.result));
+        if (!sameRestorePlan(plan, approved)) {
+          result = { status: 'changed', plan };
+          return;
+        }
+        result = { status: 'saved', plan };
+        // add() cannot replace any existing row. The whole batch rolls back on error.
+        for (const row of plan.additions) store.add(row);
+      } catch (error) {
+        failure = error;
+        transaction.abort();
+      }
+    };
+  });
 }

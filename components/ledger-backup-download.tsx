@@ -63,7 +63,7 @@ export function LedgerBackupDownload({ count, loading, error }: {
       </Button>
     </div>
     <p className="text-sm">
-      The JSON file contains customer names and payment details. Store it somewhere private. In-app restore is not yet available.
+      The JSON file contains customer names and payment details. Store it somewhere private. Use Restore Backup to recover transactions from this file.
     </p>
     {(error || unavailable || status === 'error') && <p role="alert" className="text-sm">
       Could not read or download the full ledger. Check that browser storage is available and try again.
