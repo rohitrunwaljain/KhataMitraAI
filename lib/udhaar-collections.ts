@@ -2,8 +2,14 @@ import { isUdhaarDueDate, udhaarDueStatus } from './udhaar-due-dates';
 import type { CustomerUdhaar } from './udhaar-history';
 
 export const collectionPeriods = ['overdue', 'today', 'upcoming'] as const;
-type CollectionPeriod = typeof collectionPeriods[number];
-type CollectionCustomer = { key: string; name: string; firstDueDate: string; amountPaise: number };
+export type CollectionPeriod = typeof collectionPeriods[number];
+export type CollectionCustomer = {
+  key: string;
+  name: string;
+  firstDueDate: string;
+  amountPaise: number;
+  amountsByDate: Map<string, number>;
+};
 export type CollectionGroup = { totalPaise: number; customers: CollectionCustomer[] };
 
 export function summarizeUdhaarCollections(
@@ -25,8 +31,9 @@ export function summarizeUdhaarCollections(
       const status = udhaarDueStatus(date, amountPaise, today);
       if (status === 'undated') continue;
       const period = status === 'scheduled' ? 'upcoming' : status;
-      const summary = totals.get(period) ?? { key: customer.key, name: customer.name, firstDueDate: date, amountPaise: 0 };
+      const summary = totals.get(period) ?? { key: customer.key, name: customer.name, firstDueDate: date, amountPaise: 0, amountsByDate: new Map<string, number>() };
       summary.amountPaise += amountPaise;
+      summary.amountsByDate.set(date, (summary.amountsByDate.get(date) ?? 0) + amountPaise);
       if (date < summary.firstDueDate) summary.firstDueDate = date;
       totals.set(period, summary);
     }
