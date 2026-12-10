@@ -5,6 +5,8 @@ import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
+import { UdhaarCollections } from '@/components/udhaar-collections';
+import { summarizeUdhaarCollections } from '@/lib/udhaar-collections';
 import { UdhaarDueDate } from '@/components/udhaar-due-date';
 import { localUdhaarDay, outstandingCreditByEntry } from '@/lib/udhaar-due-dates';
 import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
@@ -21,13 +23,15 @@ import { Card } from '@/components/ui/card';
 import { filterCustomers, getCustomerUdhaarHistory, type CustomerUdhaar } from '@/lib/udhaar-history';
 
 
-function CustomerCard({ customer, language, ledger, refresh, now, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; now: Date; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function customerHistoryId(key: string) {
+  return 'udhaar-customer-' + encodeURIComponent(key);
+}
+
+function CustomerCard({ customer, language, ledger, refresh, outstanding, today, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; outstanding: ReadonlyMap<string, number>; today: string; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   const c = ledgerLabels(language);
-  const outstanding = useMemo(() => outstandingCreditByEntry(customer.entries, now), [customer.entries, now]);
-  const today = localUdhaarDay(now);
   const date = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
   return (
-    <details className="group rounded-xl border bg-card shadow-sm">
+    <details id={customerHistoryId(customer.key)} className="group rounded-xl border bg-card shadow-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 break-words font-semibold text-foreground">{customer.name}</span>
         <span className="flex shrink-0 items-center gap-2">
@@ -86,13 +90,32 @@ export default function UdhaarPage() {
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
-  const [now, setNow] = useState(() => new Date());
+  const [tick, setTick] = useState(Date.now);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    const timer = window.setInterval(() => setTick(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
   const customers = useMemo(() => getCustomerUdhaarHistory(ledger), [ledger]);
-  const visible = filterCustomers(customers, search);
+  const visible = useMemo(() => filterCustomers(customers, search), [customers, search]);
+  const collectionsSnapshot = useMemo(() => {
+    const now = new Date(Math.max(tick, Date.now()));
+    const balances = new Map<string, number>();
+    for (const customer of customers) {
+      for (const [id, amount] of outstandingCreditByEntry(customer.entries, now)) balances.set(id, amount);
+    }
+    return { outstanding: balances, today: localUdhaarDay(now) };
+  }, [customers, tick]);
+  const { outstanding, today } = collectionsSnapshot;
+  const groups = useMemo(() => summarizeUdhaarCollections(visible, outstanding, today), [visible, outstanding, today]);
+
+  function openCustomer(key: string) {
+    const history = document.getElementById(customerHistoryId(key));
+    if (!(history instanceof HTMLDetailsElement)) return;
+    history.open = true;
+    const summary = history.querySelector('summary');
+    summary?.focus({ preventScroll: true });
+    summary?.scrollIntoView({ block: 'start' });
+  }
   const totalOutstanding = customers.reduce((sum, customer) => sum + customer.balance, 0);
 
   async function recordRepayment(review: RepaymentReview) {
@@ -127,10 +150,11 @@ export default function UdhaarPage() {
               <input id="customer-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
                 className="w-full rounded-xl border bg-card px-4 py-3" />
             </div>}
+            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} />
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} now={now} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>
