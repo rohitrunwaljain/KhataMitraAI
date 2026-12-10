@@ -1,3 +1,4 @@
+import { applyAmountCorrection, previewAmountCorrection, sameAmountCorrection, type AmountCorrection } from './udhaar-amount-correction';
 import { applyNameCorrection, previewNameCorrection, sameCorrection, type NameCorrection } from './udhaar-name-correction';
 import { planLedgerRestore, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
 import type { Transaction, Party, AppSettings } from './types';
@@ -269,7 +270,7 @@ export async function restoreLedgerBackup(incoming: readonly Transaction[], appr
 }
 
 
-export async function saveCustomerNameCorrection(approved: NameCorrection): Promise<boolean> {
+async function commitUdhaarCorrection(update: (ledger: Transaction[]) => Transaction | null): Promise<boolean> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(TX_STORE, 'readwrite');
@@ -282,15 +283,29 @@ export async function saveCustomerNameCorrection(approved: NameCorrection): Prom
     request.onsuccess = () => {
       try {
         const ledger = mergeRecords(readLegacyLedger(), request.result);
-        const latest = previewNameCorrection(ledger, approved.original.id, approved.name);
-        if (!latest || !sameCorrection(latest, approved)) return;
+        const corrected = update(ledger);
+        if (!corrected) return;
         // The IndexedDB row takes precedence over a legacy copy of the same ID.
-        store.put(applyNameCorrection(latest, new Date()));
+        store.put(corrected);
         saved = true;
       } catch (error) {
         failure = error;
         transaction.abort();
       }
     };
+  });
+}
+
+export function saveCustomerNameCorrection(approved: NameCorrection) {
+  return commitUdhaarCorrection(ledger => {
+    const latest = previewNameCorrection(ledger, approved.original.id, approved.name);
+    return latest && sameCorrection(latest, approved) ? applyNameCorrection(latest, new Date()) : null;
+  });
+}
+
+export function saveUdhaarAmountCorrection(approved: AmountCorrection) {
+  return commitUdhaarCorrection(ledger => {
+    const latest = previewAmountCorrection(ledger, approved.original.id, String(approved.amount));
+    return latest && sameAmountCorrection(latest, approved) ? applyAmountCorrection(latest, new Date()) : null;
   });
 }

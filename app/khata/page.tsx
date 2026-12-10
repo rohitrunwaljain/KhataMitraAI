@@ -6,7 +6,7 @@ import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { bahiKhataPdf } from '@/lib/pdf-reports';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
-import { CustomerNameCorrection } from '@/components/customer-name-correction';
+import { UdhaarCorrection } from '@/components/udhaar-correction';
 import { isUdhaarEntry } from '@/lib/udhaar-name-correction';
 import { TransactionList } from '@/components/transaction-list';
 import { Input } from '@/components/ui/input';
@@ -162,7 +162,10 @@ export default function KhataPage() {
             <TransactionList
               transactions={filtered}
               renderAction={entry => isUdhaarEntry(entry) ? (
-                <CustomerNameCorrection entry={entry} ledger={transactions} language={language} refresh={refresh} />
+                <div className="w-full space-y-2">
+                  <UdhaarCorrection field="name" entry={entry} ledger={transactions} language={language} refresh={refresh} />
+                  <UdhaarCorrection field="amount" entry={entry} ledger={transactions} language={language} refresh={refresh} />
+                </div>
               ) : null}
               language={language}
               showAll
