@@ -10,8 +10,8 @@ export function getCustomerUdhaarHistory(transactions: Transaction[]) {
     if (!key) continue;
     const group = groups.get(key) ?? { name: entry.partyName!.trim(), entries: [], given: 0, repaid: 0 };
     group.entries.push(entry);
-    if (entry.type === 'udhaar_given') group.given += toPaise(entry.amount);
-    else group.repaid += toPaise(entry.amount);
+    if (!entry.udhaarVoid && entry.type === 'udhaar_given') group.given += toPaise(entry.amount);
+    else if (!entry.udhaarVoid) group.repaid += toPaise(entry.amount);
     groups.set(key, group);
   }
   return Array.from(groups, ([key, group]) => ({

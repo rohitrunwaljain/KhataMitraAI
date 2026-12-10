@@ -5,6 +5,7 @@ import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
+import { VoidedEntryNote } from '@/components/udhaar-void';
 import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
 import type { ReminderLanguage } from '@/lib/udhaar-reminder';
@@ -57,7 +58,8 @@ function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar
                 </p>
               </div>
               <span className="font-semibold tabular-nums">{c.money(entry.amount)}</span>
-              {entry.type === 'udhaar_repaid' && <CustomerReceipt entry={entry} language={language} />}
+              {entry.udhaarVoid ? <VoidedEntryNote entry={entry} language={language} /> :
+                entry.type === 'udhaar_repaid' && <CustomerReceipt entry={entry} language={language} />}
             </li>;
           })}
         </ul>
@@ -67,11 +69,11 @@ function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar
 }
 
 export default function UdhaarPage() {
-  const { transactions, loading, error, saveTransaction, refresh } = useTransactions();
+  const { ledger, loading, error, saveTransaction, refresh } = useTransactions();
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
-  const customers = useMemo(() => getCustomerUdhaarHistory(transactions), [transactions]);
+  const customers = useMemo(() => getCustomerUdhaarHistory(ledger), [ledger]);
   const visible = filterCustomers(customers, search);
   const totalOutstanding = customers.reduce((sum, customer) => sum + customer.balance, 0);
 

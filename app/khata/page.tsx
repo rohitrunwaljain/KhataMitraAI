@@ -6,6 +6,7 @@ import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { bahiKhataPdf } from '@/lib/pdf-reports';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
 import { UdhaarCorrection } from '@/components/udhaar-correction';
 import { isUdhaarEntry } from '@/lib/udhaar-name-correction';
 import { TransactionList } from '@/components/transaction-list';
@@ -24,7 +25,7 @@ import { khataDates, khataPeriods, khataTypes, summarizeKhata, type KhataPeriod 
 
 
 export default function KhataPage() {
-  const { transactions, loading, error, refresh } = useTransactions();
+  const { ledger, loading, error, refresh } = useTransactions();
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
   const [search, setSearch] = useState('');
@@ -36,13 +37,13 @@ export default function KhataPage() {
   const invalidRange = !!(fromDate && toDate && fromDate > toDate);
   const filtered = useMemo(
     () =>
-      filterTransactions(transactions, {
+      filterTransactions(ledger, {
         search,
         type: typeFilter,
         fromDate,
         toDate,
       }),
-    [transactions, search, typeFilter, fromDate, toDate],
+    [ledger, search, typeFilter, fromDate, toDate],
   );
 
   const summary = useMemo(() => summarizeKhata(filtered), [filtered]);
@@ -136,6 +137,7 @@ export default function KhataPage() {
                   {c.count(summary.count)}
                 </p>
               </div>
+              {filtered.length > summary.count && <p className="text-xs text-muted-foreground">{c.text('voidExcluded')}</p>}
               {summary.count > 0 && <PdfDownloadButton language={language} size="compact"
                 getDocument={() => bahiKhataPdf(filtered, { search, type: typeFilter, fromDate, toDate })} />}
               {summary.totals.length > 0 && <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -161,10 +163,11 @@ export default function KhataPage() {
           ) : (
             <TransactionList
               transactions={filtered}
-              renderAction={entry => isUdhaarEntry(entry) ? (
+              renderAction={entry => entry.udhaarVoid ? <VoidedEntryNote entry={entry} language={language} /> : isUdhaarEntry(entry) ? (
                 <div className="w-full space-y-2">
-                  <UdhaarCorrection field="name" entry={entry} ledger={transactions} language={language} refresh={refresh} />
-                  <UdhaarCorrection field="amount" entry={entry} ledger={transactions} language={language} refresh={refresh} />
+                  <UdhaarCorrection field="name" entry={entry} ledger={ledger} language={language} refresh={refresh} />
+                  <UdhaarCorrection field="amount" entry={entry} ledger={ledger} language={language} refresh={refresh} />
+                  <UdhaarVoid entry={entry} ledger={ledger} language={language} refresh={refresh} />
                 </div>
               ) : null}
               language={language}

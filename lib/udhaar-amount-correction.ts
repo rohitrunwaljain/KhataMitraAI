@@ -8,7 +8,7 @@ import type { Transaction } from './types';
 export function previewAmountCorrection(ledger: readonly Transaction[], id: string, input: string) {
   const original = ledger.find(row => row.id === id);
   const paise = parseTarget(convertDevanagariDigits(input));
-  if (!original || !isUdhaarEntry(original) || paise === null || paise === toPaise(original.amount)) return null;
+  if (!original || original.udhaarVoid || !isUdhaarEntry(original) || paise === null || paise === toPaise(original.amount)) return null;
   const key = normalizeParty(original.partyName);
   const before = udhaarBalancePaise(ledger, key);
   const after = before + (original.type === 'udhaar_given' ? 1 : -1) * (paise - toPaise(original.amount));

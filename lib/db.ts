@@ -1,3 +1,4 @@
+import { applyUdhaarVoid, previewUdhaarVoid, sameUdhaarVoid, type UdhaarVoidReview } from "./udhaar-void";
 import { applyAmountCorrection, previewAmountCorrection, sameAmountCorrection, type AmountCorrection } from './udhaar-amount-correction';
 import { applyNameCorrection, previewNameCorrection, sameCorrection, type NameCorrection } from './udhaar-name-correction';
 import { planLedgerRestore, sameRestorePlan, type LedgerRestorePlan } from "./ledger-restore";
@@ -307,5 +308,12 @@ export function saveUdhaarAmountCorrection(approved: AmountCorrection) {
   return commitUdhaarCorrection(ledger => {
     const latest = previewAmountCorrection(ledger, approved.original.id, String(approved.amount));
     return latest && sameAmountCorrection(latest, approved) ? applyAmountCorrection(latest, new Date()) : null;
+  });
+}
+
+export function saveUdhaarVoid(approved: UdhaarVoidReview) {
+  return commitUdhaarCorrection(ledger => {
+    const latest = previewUdhaarVoid(ledger, approved.original.id, approved.reason);
+    return latest && sameUdhaarVoid(latest, approved) ? applyUdhaarVoid(latest, new Date()) : null;
   });
 }

@@ -31,7 +31,11 @@ function isTransaction(value: unknown): value is Transaction {
         typeof edit.to === 'number' && Number.isFinite(edit.to) && edit.to > 0 &&
         typeof edit.editedAt === 'string' && Number.isFinite(Date.parse(edit.editedAt)) &&
         Object.keys(edit).every(key => ['from', 'to', 'editedAt'].includes(key))))) &&
-    Object.keys(value).every(key => key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
+    (value.udhaarVoid === undefined || ((value.type === 'udhaar_given' || value.type === 'udhaar_repaid') &&
+      isRecord(value.udhaarVoid) && typeof value.udhaarVoid.reason === 'string' && !!value.udhaarVoid.reason.trim() &&
+      typeof value.udhaarVoid.voidedAt === 'string' && Number.isFinite(Date.parse(value.udhaarVoid.voidedAt)) &&
+      Object.keys(value.udhaarVoid).every(key => key === 'reason' || key === 'voidedAt'))) &&
+    Object.keys(value).every(key => key === 'udhaarVoid' || key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
 }
 
 export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
@@ -61,7 +65,8 @@ export function sameTransaction(a: Transaction, b: Transaction) {
   }
   return fields.every(field => a[field] === b[field]) &&
     sameEdits(a.customerNameEdits, b.customerNameEdits) &&
-    sameEdits(a.udhaarAmountEdits, b.udhaarAmountEdits);
+    sameEdits(a.udhaarAmountEdits, b.udhaarAmountEdits) &&
+    a.udhaarVoid?.reason === b.udhaarVoid?.reason && a.udhaarVoid?.voidedAt === b.udhaarVoid?.voidedAt;
 }
 
 export function planLedgerRestore(incoming: readonly Transaction[], existing: readonly Transaction[]) {

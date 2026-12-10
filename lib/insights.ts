@@ -48,6 +48,7 @@ function unusual(expenses:{time:number;amount:number}[], start:Date, emit:(amoun
 }
 
 export function insights(transactions:Transaction[], now:Date){
+ transactions = transactions.filter(row => !row.udhaarVoid);
  const week=businessHealth(transactions,'week',now);
  const {start}=week.dates;
  const today=startOfDay(now),seven=subDays(today,7),three=subDays(today,3),ten=subDays(today,10);

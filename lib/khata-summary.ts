@@ -28,11 +28,14 @@ export const khataTypes: { key: TransactionType; label: string }[] = [
 
 export function summarizeKhata(transactions: Transaction[]) {
   const totals = new Map<TransactionType, number>();
+  let count = 0;
   for (const tx of transactions) {
+    if (tx.udhaarVoid) continue;
+    count++;
     totals.set(tx.type, (totals.get(tx.type) ?? 0) + toPaise(tx.amount));
   }
   return {
-    count: transactions.length,
+    count,
     totals: khataTypes.flatMap(type => {
       const paise = totals.get(type.key);
       return paise === undefined ? [] : [{ ...type, paise }];

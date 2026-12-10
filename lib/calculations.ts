@@ -35,7 +35,7 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
   let todayTransactionCount = 0;
 
   for (const tx of transactions) {
-    if (isToday(tx.date)) {
+    if (!tx.udhaarVoid && isToday(tx.date)) {
       todayTransactionCount++;
       switch (tx.type) {
         case 'sale':
@@ -64,7 +64,7 @@ export function calculateDashboardStats(transactions: Transaction[]): DashboardS
   }
 
   const totalUdhaarOutstanding = calculateTotalUdhaar(transactions);
-  const recentTransactions = transactions.slice(0, 8);
+  const recentTransactions = transactions.filter(tx => !tx.udhaarVoid).slice(0, 8);
 
   return {
     todaySales,
@@ -87,7 +87,7 @@ export function normalizeParty(name = ''): string {
 export function getUdhaarBalances(transactions: Transaction[]): Map<string, number> {
   const balances = new Map<string, number>();
   for (const tx of transactions) {
-    if (tx.type !== 'udhaar_given' && tx.type !== 'udhaar_repaid') continue;
+    if (tx.udhaarVoid || (tx.type !== 'udhaar_given' && tx.type !== 'udhaar_repaid')) continue;
     const key = normalizeParty(tx.partyName);
     const amount = tx.type === 'udhaar_given' ? tx.amount : -tx.amount;
     balances.set(key, (balances.get(key) ?? 0) + amount);

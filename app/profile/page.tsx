@@ -24,7 +24,7 @@ import { Logo } from '@/components/logo';
 
 export default function ProfilePage() {
   const { settings, update } = useSettings();
-  const { transactions, clearAll, loading, error, refresh } = useTransactions();
+  const { transactions, ledger, clearAll, loading, error, refresh } = useTransactions();
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
@@ -282,14 +282,14 @@ export default function ProfilePage() {
               <h2 className="text-sm font-semibold text-navy">Data Management</h2>
             </div>
             <div className="space-y-3">
-              <LedgerBackupDownload count={transactions.length} loading={loading} error={error} />
+              <LedgerBackupDownload count={ledger.length} loading={loading} error={error} />
               <LedgerBackupRestore onRestored={refresh} />
               <div className="flex items-center justify-between pt-3 border-t border-border">
                 <div>
                   <p className="text-sm font-medium text-destructive">Reset All Data</p>
                   <p className="text-xs text-muted-foreground">Delete all transactions permanently</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={handleReset} disabled={transactions.length === 0} className="text-destructive border-destructive/30 hover:bg-destructive/5">
+                <Button variant="outline" size="sm" onClick={handleReset} disabled={ledger.length === 0} className="text-destructive border-destructive/30 hover:bg-destructive/5">
                   <Trash2 className="h-4 w-4 mr-1.5" />
                   Reset
                 </Button>

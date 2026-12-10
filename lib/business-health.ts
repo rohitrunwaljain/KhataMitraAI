@@ -42,7 +42,7 @@ export function businessHealth(transactions: Transaction[], period: Period, now 
     opening = 0;
   let uncertain = false;
   const history = transactions
-    .filter((t) => new Date(t.date) <= end)
+    .filter((t) => !t.udhaarVoid && new Date(t.date) <= end)
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.createdAt - b.createdAt);
   for (const tx of history) {
     const date = new Date(tx.date);

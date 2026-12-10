@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Transaction, AppSettings } from '@/lib/types';
 import {
   getAllTransactions,
@@ -16,14 +16,14 @@ import { DEFAULT_SETTINGS } from '@/lib/types';
 import type { PendingTransaction } from '@/lib/voice/conversation';
 
 export function useTransactions() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [ledger, setLedger] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const txs = await getAllTransactions();
-      setTransactions(txs);
+      setLedger(txs);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load transactions');
@@ -69,10 +69,12 @@ export function useTransactions() {
     await refresh();
   }, [refresh]);
 
+  const transactions = useMemo(() => ledger.filter(row => !row.udhaarVoid), [ledger]);
   const stats = calculateDashboardStats(transactions);
 
   return {
     transactions,
+    ledger,
     loading,
     error,
     stats,

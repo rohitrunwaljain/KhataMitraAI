@@ -41,7 +41,7 @@ export function customerStatementPdf(customer: CustomerUdhaar, language: Languag
           ' ' + money(Math.round(customer.excessRepayment * 100)),
       ] : []),
       '',
-      ...customer.entries.map(entry => [
+      ...customer.entries.filter(row => !row.udhaarVoid).map(entry => [
         dateLabel(entry.date, language),
         entry.type === 'udhaar_given' ? c.udhaar_given : c.udhaar_repaid,
         money(Math.round(entry.amount * 100)),
@@ -66,7 +66,7 @@ export function bahiKhataPdf(transactions: Transaction[], filters: LedgerFilters
       'Matching transactions: ' + summary.count,
       ...summary.totals.map(row => row.label + ': ' + c.money(row.paise)),
       '',
-      ...transactions.flatMap(entry => [
+      ...transactions.filter(row => !row.udhaarVoid).flatMap(entry => [
         [dateLabel(entry.date, 'en'), typeLabel(entry.type), c.money(Math.round(entry.amount * 100)), entry.partyName].filter(Boolean).join(' · '),
         ...(entry.description ? [entry.description] : []),
       ]),
