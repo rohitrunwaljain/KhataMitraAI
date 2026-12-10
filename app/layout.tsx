@@ -1,3 +1,5 @@
+import "@fontsource/noto-sans-devanagari/400.css";
+import "@fontsource/noto-sans-devanagari/700.css";
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import '@fontsource/inter/latin-400.css';

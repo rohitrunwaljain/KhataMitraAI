@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fontsource/inter": "5.3.0",
+    "@fontsource/noto-sans-devanagari": "5.3.2",
     "@netlify/plugin-nextjs": "^5.15.1",
     "@next/swc-wasm-nodejs": "13.5.1",
     "@radix-ui/react-accordion": "^1.2.0",

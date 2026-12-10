@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { PdfDownloadButton } from '@/components/pdf-download-button';
+import { customerStatementPdf } from '@/lib/pdf-reports';
 import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
 import type { ReminderLanguage } from '@/lib/udhaar-reminder';
@@ -40,7 +42,10 @@ function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar
         </dl>
         <CustomerRepayment name={customer.name} balance={customer.balance} onSave={onSave} />
         <CustomerReminder name={customer.name} balance={customer.balance} language={language} />
-        <h2 className="text-sm font-semibold">Udhaar history</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Udhaar history</h2>
+          <PdfDownloadButton language={language} size="compact" getDocument={() => customerStatementPdf(customer, language)} />
+        </div>
         <ul className="divide-y border-t">
           {customer.entries.map(entry => {
             const entryDate = new Date(entry.date);
