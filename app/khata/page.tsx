@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from 'react';
 import { Search } from 'lucide-react';
+import { PdfDownloadButton } from '@/components/pdf-download-button';
+import { bahiKhataPdf } from '@/lib/pdf-reports';
 import { useTransactions } from '@/hooks/use-transactions';
 import { TransactionList } from '@/components/transaction-list';
 import { Input } from '@/components/ui/input';
@@ -130,6 +132,8 @@ export default function KhataPage() {
                   {summary.count} matching {summary.count === 1 ? 'transaction' : 'transactions'}
                 </p>
               </div>
+              {summary.count > 0 && <PdfDownloadButton size="compact"
+                getDocument={() => bahiKhataPdf(filtered, { search, type: typeFilter, fromDate, toDate })} />}
               {summary.totals.length > 0 && <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {summary.totals.map(({ key, label, paise }) => <div key={key} className="min-w-0 break-words rounded-lg bg-secondary p-3">
                   <dt className="text-xs text-foreground">{label}</dt>

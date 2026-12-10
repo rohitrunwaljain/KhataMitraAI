@@ -10,13 +10,14 @@ const action = 'inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 tex
 const green = 'bg-[#25D366] text-[#10271A] hover:bg-[#20BE5C] focus-visible:outline-emerald-800';
 const outline = 'border border-navy bg-card text-navy hover:bg-secondary focus-visible:outline-navy';
 
-export function CopyableDraft({ message, copy, language, variant, rows = 4, icon }: {
+export function CopyableDraft({ message, copy, language, variant, rows = 4, icon, extraAction }: {
   message: string;
   copy: CopyLabels;
   language: AppSettings['language'];
   variant: 'reminder' | 'receipt';
   rows?: number;
   icon: React.ReactNode;
+  extraAction?: React.ReactNode;
 }) {
   const isReminder = variant === 'reminder';
   const buttonClass = action + ' ' + (isReminder ? green : outline);
@@ -53,6 +54,7 @@ export function CopyableDraft({ message, copy, language, variant, rows = 4, icon
           <button type="button" className={buttonClass} onClick={() => void copyDraft(message)}>
             <Copy aria-hidden="true" className="h-4 w-4 shrink-0" />{copy.copy}
           </button>
+          {extraAction}
           <button type="button" className="min-h-10 px-2 text-sm font-semibold underline"
             onClick={() => { setOpen(false); setStatus(null); button.current?.focus(); }}>{copy.close}</button>
         </div>

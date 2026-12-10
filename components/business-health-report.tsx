@@ -1,3 +1,5 @@
+import { PdfDownloadButton } from '@/components/pdf-download-button';
+import { businessHealthPdf } from '@/lib/pdf-reports';
 import { Sparkles } from 'lucide-react';
 import { businessHealth, categories, type Health } from '@/lib/business-health';
 import { labels, analysis, type Language } from '@/lib/i18n/business-health';
@@ -84,6 +86,7 @@ export function BusinessHealthReport({
           </p>
         )}
         {!r.hasHistory && <p className={card}>{c.noHistory}</p>}
+        {r.hasHistory && <PdfDownloadButton language={language} getDocument={() => businessHealthPdf(r, language)} />}
       </div>
       {r.hasHistory && (
         <>
