@@ -6,7 +6,9 @@ import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
 import { UdhaarCollections } from '@/components/udhaar-collections';
-import { summarizeUdhaarCollections } from '@/lib/udhaar-collections';
+import { ReminderHistory } from '@/components/udhaar-reminder-history';
+import { readReminderHistory, recordUdhaarReminder, reminderHistoryKey, type ReminderRecord } from '@/lib/udhaar-reminder-history';
+import { summarizeUdhaarCollections, type CollectionCustomer, type CollectionPeriod } from '@/lib/udhaar-collections';
 import { UdhaarDueDate } from '@/components/udhaar-due-date';
 import { localUdhaarDay, outstandingCreditByEntry } from '@/lib/udhaar-due-dates';
 import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
@@ -16,7 +18,7 @@ import type { ReminderLanguage } from '@/lib/udhaar-reminder';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { CustomerRepayment } from '@/components/customer-repayment';
 import { calculatePartyBalance, toPaise } from '@/lib/calculations';
-import { getAllTransactions } from '@/lib/db';
+import { generateId, getAllTransactions } from '@/lib/db';
 import type { RepaymentReview } from '@/lib/udhaar-repayment';
 import type { Transaction } from '@/lib/types';
 import { Card } from '@/components/ui/card';
@@ -27,7 +29,7 @@ function customerHistoryId(key: string) {
   return 'udhaar-customer-' + encodeURIComponent(key);
 }
 
-function CustomerCard({ customer, language, ledger, refresh, outstanding, today, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; outstanding: ReadonlyMap<string, number>; today: string; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function CustomerCard({ customer, language, ledger, refresh, outstanding, today, reminders, historyUnavailable, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; outstanding: ReadonlyMap<string, number>; today: string; reminders: ReminderRecord[]; historyUnavailable: boolean; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   const c = ledgerLabels(language);
   const date = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
   return (
@@ -51,6 +53,7 @@ function CustomerCard({ customer, language, ledger, refresh, outstanding, today,
           <div><dt>{c.text('repaid')}</dt><dd className="font-semibold">{c.money(customer.repaid)}</dd></div>
         </dl>
         <CustomerRepayment name={customer.name} balance={customer.balance} language={language} onSave={onSave} />
+        <ReminderHistory records={reminders} language={language} unavailable={historyUnavailable} />
         <CustomerReminder name={customer.name} balance={customer.balance} language={language} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">{c.text('history')}</h2>
@@ -89,6 +92,40 @@ export default function UdhaarPage() {
   const { ledger, loading, error, saveTransaction, refresh } = useTransactions();
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
+  const [reminders, setReminders] = useState<ReminderRecord[]>([]);
+  const [historyUnavailable, setHistoryUnavailable] = useState(false);
+  useEffect(() => {
+    function load() {
+      try {
+        setReminders(readReminderHistory(localStorage));
+        setHistoryUnavailable(false);
+      } catch {
+        setReminders([]);
+        setHistoryUnavailable(true);
+      }
+    }
+    function onStorage(event: StorageEvent) {
+      if (!event.key || event.key === reminderHistoryKey) load();
+    }
+    load();
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const reminderHistory = useMemo(() => {
+    const byCustomer = new Map<string, ReminderRecord[]>();
+    for (const reminder of reminders) {
+      const customer = byCustomer.get(reminder.customerKey) ?? [];
+      customer.push(reminder);
+      byCustomer.set(reminder.customerKey, customer);
+    }
+    return byCustomer;
+  }, [reminders]);
+
+  function markSent(customer: CollectionCustomer, period: CollectionPeriod) {
+    setReminders(recordUdhaarReminder(localStorage, customer, period, generateId(), new Date()));
+    setHistoryUnavailable(false);
+  }
+
   const [search, setSearch] = useState('');
   const [tick, setTick] = useState(Date.now);
   useEffect(() => {
@@ -150,11 +187,11 @@ export default function UdhaarPage() {
               <input id="customer-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
                 className="w-full rounded-xl border bg-card px-4 py-3" />
             </div>}
-            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} />
+            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} history={reminderHistory} markSent={markSent} />
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} reminders={reminderHistory.get(customer.key) ?? []} historyUnavailable={historyUnavailable} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>
