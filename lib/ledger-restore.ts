@@ -1,8 +1,9 @@
+import { isUdhaarDueDate } from './udhaar-due-dates';
 import { ledgerBackupFormat, ledgerBackupVersion } from './ledger-backup';
 import { TRANSACTION_TYPE_LABELS, type PaymentMethod, type Transaction } from './types';
 
 const paymentMethods: readonly PaymentMethod[] = ['cash', 'upi', 'card', 'cheque', 'credit', 'other'];
-const fields = ['id', 'type', 'amount', 'description', 'date', 'createdAt', 'partyName', 'paymentMethod', 'category'] as const;
+const fields = ['id', 'type', 'amount', 'description', 'date', 'createdAt', 'partyName', 'paymentMethod', 'category', 'udhaarDueDate'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -31,6 +32,7 @@ function isTransaction(value: unknown): value is Transaction {
         typeof edit.to === 'number' && Number.isFinite(edit.to) && edit.to > 0 &&
         typeof edit.editedAt === 'string' && Number.isFinite(Date.parse(edit.editedAt)) &&
         Object.keys(edit).every(key => ['from', 'to', 'editedAt'].includes(key))))) &&
+    (value.udhaarDueDate === undefined || (value.type === 'udhaar_given' && isUdhaarDueDate(value.udhaarDueDate))) &&
     (value.udhaarVoid === undefined || ((value.type === 'udhaar_given' || value.type === 'udhaar_repaid') &&
       isRecord(value.udhaarVoid) && typeof value.udhaarVoid.reason === 'string' && !!value.udhaarVoid.reason.trim() &&
       typeof value.udhaarVoid.voidedAt === 'string' && Number.isFinite(Date.parse(value.udhaarVoid.voidedAt)) &&
