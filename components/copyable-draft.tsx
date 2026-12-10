@@ -20,6 +20,8 @@ export function CopyableDraft({ message, copy, language, variant, rows = 4, icon
 }) {
   const isReminder = variant === 'reminder';
   const buttonClass = action + ' ' + (isReminder ? green : outline);
+  const reviewClass = isReminder ? buttonClass : action +
+    ' border border-sky-300 bg-sky-100 text-sky-950 hover:bg-sky-200 focus-visible:outline-sky-700';
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'copied' | 'manual' | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -38,7 +40,7 @@ export function CopyableDraft({ message, copy, language, variant, rows = 4, icon
 
   return (
     <div lang={language} className="space-y-2">
-      <button ref={button} type="button" className={buttonClass} aria-expanded={open} aria-controls={open ? id : undefined}
+      <button ref={button} type="button" className={reviewClass} aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => { setStatus(null); setOpen(!open); }}>
         {icon}{copy.review}
       </button>
