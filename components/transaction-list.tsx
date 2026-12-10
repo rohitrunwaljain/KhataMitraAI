@@ -7,6 +7,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import type { Transaction, TransactionType } from '@/lib/types';
+import { ledgerLabels, type LedgerLanguage } from '@/lib/i18n/ledger';
 import { TRANSACTION_TYPE_LABELS } from '@/lib/types';
 
 const ICON_MAP: Record<TransactionType, React.ComponentType<{ className?: string }>> = {
@@ -29,29 +30,31 @@ const TYPE_COLORS: Record<TransactionType, string> = {
   udhaar_repaid: 'text-teal bg-teal/10',
 };
 
-function formatTime(dateStr: string): string {
+function formatTime(dateStr: string, locale: string): string {
   const date = new Date(dateStr);
-  return date.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
-function formatDate(dateStr: string): string {
+function formatDate(dateStr: string, c: ReturnType<typeof ledgerLabels>): string {
   const date = new Date(dateStr);
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
 
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  if (date.toDateString() === today.toDateString()) return c.text('today');
+  if (date.toDateString() === yesterday.toDateString()) return c.text('yesterday');
+  return date.toLocaleDateString(c.locale, { day: 'numeric', month: 'short' });
 }
 
 interface TransactionListProps {
   transactions: Transaction[];
   showAll?: boolean;
   emptyMessage?: string;
+  language?: LedgerLanguage;
 }
 
-export function TransactionList({ transactions, showAll = false, emptyMessage = 'No transactions yet' }: TransactionListProps) {
+export function TransactionList({ transactions, showAll = false, emptyMessage = 'No transactions yet', language = 'en' }: TransactionListProps) {
+  const c = ledgerLabels(language);
   if (transactions.length === 0) {
     return (
       <div className="text-center py-8">
@@ -77,19 +80,19 @@ export function TransactionList({ transactions, showAll = false, emptyMessage = 
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <p className="text-sm font-medium text-foreground truncate">{labels.en}</p>
+                <p className="text-sm font-medium text-foreground truncate">{language === 'en' ? labels.en : c.type(tx.type)}</p>
                 {tx.partyName && (
                   <span className="text-xs text-muted-foreground truncate">· {tx.partyName}</span>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {formatDate(tx.date)} · {formatTime(tx.date)}
+                {formatDate(tx.date, c)} · {formatTime(tx.date, c.locale)}
                 {tx.paymentMethod && tx.paymentMethod !== 'cash' && ` · ${tx.paymentMethod.toUpperCase()}`}
               </p>
             </div>
             <div className="text-right shrink-0">
               <p className="text-sm font-bold text-navy tabular-nums">
-                ₹{tx.amount.toLocaleString('en-IN')}
+                {language === 'en' ? '₹' + tx.amount.toLocaleString('en-IN') : c.money(tx.amount)}
               </p>
             </div>
           </div>
