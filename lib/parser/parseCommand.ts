@@ -1,4 +1,4 @@
-import { insightQuestion, healthPeriod, parseKhata, type KhataQuery } from './khata';
+import { goalQuestion, insightQuestion, healthPeriod, parseKhata, type KhataQuery } from './khata';
 import type { TransactionType, PaymentMethod } from '../types';
 import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply, stripAmountCorrection } from './numbers';
 import {
@@ -41,7 +41,8 @@ export interface ParseResult {
   paymentMethod?: PaymentMethod;
   correctionAmbiguous?: boolean;
   query?: {
-    type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total' | 'khata' | 'business_health' | 'business_insights';
+    type: 'today_sales' | 'today_expenses' | 'today_summary' | 'party_balance' | 'today_total' | 'khata' | 'business_health' | 'business_insights' | 'sales_goals';
+    goalPeriod?: ReturnType<typeof goalQuestion>;
     period?: KhataQuery['period'];
     insight?: KhataQuery;
     partyName?: string;
@@ -194,6 +195,8 @@ function safeExtractAmountDetailed(text: string, wordCount: number): { amount: n
 export function parseCommand(text: string): ParseResult {
   const raw = text;
   const normalized = normalize(text);
+  const goalPeriod = goalQuestion(normalized);
+  if (goalPeriod) return { intent: 'query', query: { type: 'sales_goals', goalPeriod }, raw };
   if (insightQuestion(normalized)) return { intent: 'query', query: { type: 'business_insights' }, raw };
   const period = healthPeriod(normalized);
   if (period) return { intent: 'query', query: { type: 'business_health', period }, raw };

@@ -55,3 +55,12 @@ export function insightQuestion(text: string): boolean {
   const q = text.normalize().toLowerCase().replace(/\s+/g, ' ').trim();
   return /\b(?:business (?:alerts?|insights?)|what needs my attention|show (?:me )?(?:my )?(?:alerts|insights))\b|किस बात पर ध्यान|कारोबार की (?:जरूरी|ज़रूरी|ज़रूरी) जानकारी|कशाकडे लक्ष|व्यवसायातील (?:महत्त्वाच्या|महत्वाच्या) सूचना/u.test(q);
 }
+
+export function goalQuestion(text: string): 'week' | 'month' | 'both' | undefined {
+  const q = text.normalize().toLowerCase().replace(/\s+/g, ' ').trim();
+  if (/\b(?:set|edit|update|save|change|add)\b|(?:तय|बदल|सेव|जतन)\s*(?:कर|करें|करा)/u.test(q)) return;
+  if (!/\b(?:sales (?:goal|target)s?|(?:weekly|monthly) (?:goal|target)|goal progress|bikri ka target)\b|बिक्री (?:का|के) लक्ष्य|बिक्री लक्ष्य|विक्री(?:चे|चं|च्या) उद्दिष्ट|विक्रीचे लक्ष्य/u.test(q)) return;
+  const period = parsePeriod(q)?.period;
+  if (period === 'lastWeek' || period === 'lastMonth' || period === 'yesterday') return;
+  return period === 'week' || period === 'month' ? period : 'both';
+}

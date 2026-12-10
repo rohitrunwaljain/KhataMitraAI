@@ -2,6 +2,9 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Sparkles, ArrowLeft, Mic } from 'lucide-react';
+import { SalesGoals } from '@/components/sales-goals';
+import { useGoals } from '@/hooks/use-goals';
+import { goalCopy, goalSummary } from '@/lib/i18n/goals';
 import { Insights } from '@/components/insights';
 import { useInsights } from '@/hooks/use-insights';
 import { AskKhata } from '@/components/ask-khata';
@@ -30,6 +33,8 @@ export default function AppPage() {
 
   const [reportPeriod, setReportPeriod] = useState<Period>('week');
   const language = settings.language;
+  const goals = useGoals(transactions, loading, error, refresh);
+  const goalLabels = useMemo(() => goalCopy(language), [language]);
   const smart = useInsights(transactions, loading, error, language, refresh);
   const c = useMemo(() => labels(language), [language]);
   const reportStatus = loading ? c.loading : error || !reportStorageAvailable() ? c.error : '';
@@ -42,6 +47,13 @@ export default function AppPage() {
 
   const getQueryResult = useCallback(
     async (query: NonNullable<ParseResult['query']>): Promise<{ text: string; speech: string }> => {
+      if (query.type === 'sales_goals') {
+        setQuestion(null);
+        const periods = query.goalPeriod && query.goalPeriod !== 'both' ? [query.goalPeriod] : goals.goalPeriods;
+        const text = goals.status === 'loading' ? goalLabels.loading : goals.status === 'error' ? goalLabels.unavailable
+          : periods.map(period => goalSummary(period, goals.progress[period], goalLabels)).join('. ');
+        return { text, speech: text };
+      }
       if (query.type === 'business_insights') {
         setQuestion(null);
         return { text: smart.summary, speech: smart.summary };
@@ -92,7 +104,7 @@ export default function AppPage() {
           return { text: 'Mitra, samajh nahi aaya.', speech: 'मित्र, समझ नहीं आया।' };
       }
     },
-    [transactions, settings.language, language, reportStatus, c, smart.summary],
+    [transactions, settings.language, language, reportStatus, c, smart.summary, goalLabels, goals.status, goals.progress, goals.goalPeriods],
   );
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
@@ -146,6 +158,11 @@ export default function AppPage() {
             <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
             {!loading && <AskKhata language={settings.language} answer={answer} ask={text => {
               const parsed = parseCommand(text).query;
+              if (parsed?.type === 'sales_goals') {
+                setQuestion(null);
+                document.getElementById('sales-goals')?.scrollIntoView({ block: 'start' });
+                return true;
+              }
               if (parsed?.type === 'business_insights') {
                 setQuestion(null);
                 document.getElementById('smart-insights')?.scrollIntoView({ block: 'start' });
@@ -170,6 +187,8 @@ export default function AppPage() {
               {c.view} →
             </Link>
           </section>
+
+          <SalesGoals model={goals} language={language} preview />
 
           {/* Dashboard Cards */}
           <div className="mb-6">

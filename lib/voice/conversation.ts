@@ -1,4 +1,4 @@
-import { healthPeriod, insightQuestion } from '../parser/khata';
+import { goalQuestion, healthPeriod, insightQuestion } from '../parser/khata';
 import { speakHindiAmount } from '../i18n/hindiAmount';
 import { amountVerificationReason, interimAmountCandidate, parseSpokenDigits, type InterimAmountCandidate } from './amountValidation';
 import type { ParsedTransaction } from '../parser/parseCommand';
@@ -261,6 +261,11 @@ export class ConversationMachine {
 
   // A question must never become a customer name, correction or confirmation.
   private reportQuestion(text: string) {
+    const goalPeriod = goalQuestion(text);
+    if (goalPeriod) {
+      void this.handleQueryIntent({ type: 'sales_goals', goalPeriod });
+      return true;
+    }
     if (insightQuestion(text)) {
       void this.handleQueryIntent({ type: 'business_insights' });
       return true;
@@ -273,7 +278,7 @@ export class ConversationMachine {
 
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript, confidence?: (number | undefined)[]): boolean {
     if (this.isBusy() || this.disposed) return false;
-    if (insightQuestion(transcript) || healthPeriod(transcript)) {
+    if (goalQuestion(transcript) || insightQuestion(transcript) || healthPeriod(transcript)) {
       if (this.isEcho(transcript)) return false;
       return this.reportQuestion(transcript);
     }
