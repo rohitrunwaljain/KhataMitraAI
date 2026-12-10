@@ -50,3 +50,8 @@ export function healthPeriod(text: string) {
   if (!/business (?:health|performance|doing|report)|how (?:is|was|did) (?:my |our )?business|dukaan ka performance|(?:कारोबार|व्यापार|दुकान|व्यवसाय).*?(?:कैस|कस|आढावा|स्वास्थ्य|स्थिति|आरोग्य|अहवाल|रिपोर्ट)/u.test(q)) return;
   return parsePeriod(q)?.period;
 }
+
+export function insightQuestion(text: string): boolean {
+  const q = text.normalize().toLowerCase().replace(/\s+/g, ' ').trim();
+  return /\b(?:business (?:alerts?|insights?)|what needs my attention|show (?:me )?(?:my )?(?:alerts|insights))\b|किस बात पर ध्यान|कारोबार की (?:जरूरी|ज़रूरी|ज़रूरी) जानकारी|कशाकडे लक्ष|व्यवसायातील (?:महत्त्वाच्या|महत्वाच्या) सूचना/u.test(q);
+}

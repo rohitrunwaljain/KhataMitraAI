@@ -2,6 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Sparkles, ArrowLeft, Mic } from 'lucide-react';
+import { Insights } from '@/components/insights';
+import { useInsights } from '@/hooks/use-insights';
 import { AskKhata } from '@/components/ask-khata';
 import { answerKhata } from '@/lib/khata';
 import { parseCommand, type ParseResult } from '@/lib/parser/parseCommand';
@@ -23,11 +25,12 @@ import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noO
 import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '@/lib/calculations';
 
 export default function AppPage() {
-  const { transactions, loading, error, stats, saveTransaction } = useTransactions();
+  const { transactions, loading, error, refresh, stats, saveTransaction } = useTransactions();
   const { settings } = useSettings();
 
   const [reportPeriod, setReportPeriod] = useState<Period>('week');
   const language = settings.language;
+  const smart = useInsights(transactions, loading, error, language, refresh);
   const c = useMemo(() => labels(language), [language]);
   const reportStatus = loading ? c.loading : error || !reportStorageAvailable() ? c.error : '';
   const preview = useMemo(() => reportStatus || analysis(businessHealth(transactions, reportPeriod), language)[0],
@@ -39,6 +42,10 @@ export default function AppPage() {
 
   const getQueryResult = useCallback(
     async (query: NonNullable<ParseResult['query']>): Promise<{ text: string; speech: string }> => {
+      if (query.type === 'business_insights') {
+        setQuestion(null);
+        return { text: smart.summary, speech: smart.summary };
+      }
       if (query.type === 'business_health' && query.period) {
         setReportPeriod(query.period);
         setQuestion(null);
@@ -85,7 +92,7 @@ export default function AppPage() {
           return { text: 'Mitra, samajh nahi aaya.', speech: 'मित्र, समझ नहीं आया।' };
       }
     },
-    [transactions, settings.language, language, reportStatus, c],
+    [transactions, settings.language, language, reportStatus, c, smart.summary],
   );
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
@@ -139,6 +146,11 @@ export default function AppPage() {
             <VoiceAssistant state={state} actions={actions} liveTranscript={liveTranscript} />
             {!loading && <AskKhata language={settings.language} answer={answer} ask={text => {
               const parsed = parseCommand(text).query;
+              if (parsed?.type === 'business_insights') {
+                setQuestion(null);
+                document.getElementById('smart-insights')?.scrollIntoView({ block: 'start' });
+                return true;
+              }
               if (parsed?.period) {
                 setQuestion(null);
                 setReportPeriod(parsed.period);
@@ -150,6 +162,7 @@ export default function AppPage() {
             }} />}
           </div>
 
+          <div lang={language}><Insights model={smart} preview /></div>
           <section lang={language} className="mb-6 rounded-2xl p-5 bg-navy text-white space-y-2">
             <h2 className="font-semibold">{c.title} · {c[reportPeriod]}</h2>
             <p className="text-sm" role="status">{preview}</p>
