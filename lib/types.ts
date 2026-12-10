@@ -15,6 +15,12 @@ export interface CustomerNameEdit {
   editedAt: string;
 }
 
+export interface UdhaarAmountEdit {
+  from: number;
+  to: number;
+  editedAt: string;
+}
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -26,6 +32,7 @@ export interface Transaction {
   date: string;
   createdAt: number;
   customerNameEdits?: CustomerNameEdit[];
+  udhaarAmountEdits?: UdhaarAmountEdit[];
 }
 
 export interface Party {

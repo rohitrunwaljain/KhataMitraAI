@@ -25,7 +25,13 @@ function isTransaction(value: unknown): value is Transaction {
         typeof edit.to === 'string' && !!edit.to.trim() &&
         typeof edit.editedAt === 'string' && Number.isFinite(Date.parse(edit.editedAt)) &&
         Object.keys(edit).every(key => ['from', 'to', 'editedAt'].includes(key))))) &&
-    Object.keys(value).every(key => key === 'customerNameEdits' || fields.some(field => field === key));
+    (value.udhaarAmountEdits === undefined || (Array.isArray(value.udhaarAmountEdits) &&
+      value.udhaarAmountEdits.every(edit => isRecord(edit) &&
+        typeof edit.from === 'number' && Number.isFinite(edit.from) && edit.from > 0 &&
+        typeof edit.to === 'number' && Number.isFinite(edit.to) && edit.to > 0 &&
+        typeof edit.editedAt === 'string' && Number.isFinite(Date.parse(edit.editedAt)) &&
+        Object.keys(edit).every(key => ['from', 'to', 'editedAt'].includes(key))))) &&
+    Object.keys(value).every(key => key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
 }
 
 export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
@@ -49,10 +55,13 @@ export function parseLedgerBackup(json: string): { exportedAt: string; transacti
 }
 
 export function sameTransaction(a: Transaction, b: Transaction) {
-  const edits = a.customerNameEdits ?? [];
-  const other = b.customerNameEdits ?? [];
-  return fields.every(field => a[field] === b[field]) && edits.length === other.length &&
-    edits.every((edit, i) => edit.from === other[i].from && edit.to === other[i].to && edit.editedAt === other[i].editedAt);
+  function sameEdits<T>(left: { from: T; to: T; editedAt: string }[] = [], right: typeof left = []) {
+    return left.length === right.length && left.every((edit, i) =>
+      edit.from === right[i].from && edit.to === right[i].to && edit.editedAt === right[i].editedAt);
+  }
+  return fields.every(field => a[field] === b[field]) &&
+    sameEdits(a.customerNameEdits, b.customerNameEdits) &&
+    sameEdits(a.udhaarAmountEdits, b.udhaarAmountEdits);
 }
 
 export function planLedgerRestore(incoming: readonly Transaction[], existing: readonly Transaction[]) {
