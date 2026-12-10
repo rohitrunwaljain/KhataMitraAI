@@ -339,6 +339,13 @@ export class ConversationMachine {
       if (this.isEcho(transcript)) return false;
       return this.goalTurn(transcript, alternatives);
     }
+    // If recognition disagrees about goal versus ledger intent, ask for a
+    // fresh goal phrase instead of putting the recognized amount in the ledger.
+    if (alternatives?.some(alternate => parseGoalCommand(alternate))) {
+      if (this.isEcho(transcript)) return false;
+      this.sayGoal(this.goalCopy.invalid);
+      return true;
+    }
     if (goalQuestion(transcript) || insightQuestion(transcript) || healthPeriod(transcript)) {
       if (this.isEcho(transcript)) return false;
       return this.reportQuestion(transcript);

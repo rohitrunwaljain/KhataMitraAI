@@ -136,3 +136,49 @@ test('ambiguous edits and conflicting confirms do not write, and cancellation pr
   assert.equal(writes, 0);
   assert.deepEqual(machine.getPending(), pending);
 });
+
+test('Sarvam goal transcripts with omitted verbs or shortened लक्ष्य never enter the ledger', () => {
+  for (const phrase of [
+    'इस हफ़्ते बिक्री का लक्ष्य दस हज़ार',
+    'इस हफ़्ते बिक्री का लक्ष दस हज़ार रखो',
+    'इस हफ्ते बिक्री का लक्ष् दस हजार रखो',
+  ]) {
+    let spoken = '';
+    let goalsSaved = 0;
+    let ledgerWrites = 0;
+    const machine = new ConversationMachine({
+      getLanguage: () => 'hi',
+      onSpeak(value, done) { spoken = value; done(); },
+      onGoalSave(period, paise) {
+        assert.equal(period, 'week');
+        assert.equal(paise, 1000000);
+        goalsSaved++;
+        return 'saved';
+      },
+      async onSave() { ledgerWrites++; return 'unexpected'; },
+      async onQuery() { assert.fail('Expected a goal confirmation'); },
+    });
+    machine.handleTranscript(phrase);
+    assert.ok(spoken.includes(goalCopy('hi').money(1000000)), phrase);
+    assert.equal(machine.getPending(), null);
+    assert.equal(goalsSaved, 0);
+    machine.handleTranscript('हाँ');
+    assert.equal(goalsSaved, 1);
+    assert.equal(ledgerWrites, 0);
+  }
+});
+
+test('a recognition alternative indicating a goal blocks a conflicting sale draft', () => {
+  let spoken = '';
+  const machine = new ConversationMachine({
+    onSpeak(value, done) { spoken = value; done(); },
+    onGoalSave() { assert.fail('Must require confirmation'); },
+    async onSave() { assert.fail('Must not save a sale'); },
+    async onQuery() { assert.fail('Must ask for clarification'); },
+  });
+  machine.handleTranscript('इस हफ़्ते बिक्री दस हज़ार', ['इस हफ़्ते बिक्री का लक्ष्य दस हज़ार']);
+  assert.equal(machine.getPending(), null);
+  assert.match(spoken, /whether it is for this week or this month/);
+  assert.equal(parseCommand('इस हफ्ते बिक्री का लक्ष कितना बाकी है?').query?.type, 'sales_goals');
+  assert.equal(parseCommand('आज 10000 रुपये की बिक्री हुई').intent, 'record');
+});
