@@ -1,3 +1,4 @@
+import { hasNameChoice } from '../voice/customerName';
 import { goalQuestion, insightQuestion, healthPeriod, parseKhata, type KhataQuery } from './khata';
 import type { TransactionType, PaymentMethod } from '../types';
 import { extractAmount, extractAmountDetailed, convertDevanagariDigits, isAmountReply, stripAmountCorrection } from './numbers';
@@ -108,7 +109,7 @@ function extractPartyName(text: string): string | undefined {
   const match = text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:ko|ne|se|ke naam par|को|ने|से|के नाम पर)(?=$|[\s।,.?!])/u)
     ?? text.match(/(?:^|\s)((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+?) ?च्या नावावर(?=$|[\s।,.?!])/u)
     ?? text.match(/^((?:[\p{L}\p{M}'’-]+ ){0,3}[\p{L}\p{M}'’-]+) (?:repaid|paid back)(?: |$)/u);
-  if (!match) return undefined;
+  if (!match || hasNameChoice(match[1])) return undefined;
   const words = match[1].split(' ');
   while (words.length && /^(?:aaj|kal|customer|supplier|vendor|आज|कल|सप्लायर)$/u.test(words[0])) words.shift();
   if (words.some((word) => extractAmount(word) !== null)) return undefined;
