@@ -1,0 +1,66 @@
+import { ledgerBackupFormat, ledgerBackupVersion } from './ledger-backup';
+import { TRANSACTION_TYPE_LABELS, type PaymentMethod, type Transaction } from './types';
+
+const paymentMethods: readonly PaymentMethod[] = ['cash', 'upi', 'card', 'cheque', 'credit', 'other'];
+const fields = ['id', 'type', 'amount', 'description', 'date', 'createdAt', 'partyName', 'paymentMethod', 'category'] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isTransaction(value: unknown): value is Transaction {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'string' && value.id.trim().length > 0 &&
+    typeof value.type === 'string' && Object.prototype.hasOwnProperty.call(TRANSACTION_TYPE_LABELS, value.type) &&
+    typeof value.amount === 'number' && Number.isFinite(value.amount) && value.amount > 0 &&
+    typeof value.description === 'string' &&
+    typeof value.date === 'string' && Number.isFinite(Date.parse(value.date)) &&
+    typeof value.createdAt === 'number' && Number.isFinite(value.createdAt) &&
+    (value.partyName === undefined || typeof value.partyName === 'string') &&
+    (value.category === undefined || typeof value.category === 'string') &&
+    (value.paymentMethod === undefined || paymentMethods.includes(value.paymentMethod as PaymentMethod)) &&
+    Object.keys(value).every(key => fields.some(field => field === key));
+}
+
+export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
+  let value: unknown;
+  try { value = JSON.parse(json); } catch { throw new Error('This is not a valid JSON file.'); }
+  if (!isRecord(value) || value.format !== ledgerBackupFormat || value.version !== ledgerBackupVersion) {
+    throw new Error('Choose a version 1 KhataMitra ledger backup.');
+  }
+  if (typeof value.exportedAt !== 'string' || !Number.isFinite(Date.parse(value.exportedAt)) ||
+      !Array.isArray(value.transactions) || value.transactionCount !== value.transactions.length) {
+    throw new Error('The backup metadata does not match its transactions.');
+  }
+  const ids = new Set<string>();
+  const transactions = value.transactions.map((row: unknown, index: number) => {
+    if (!isTransaction(row)) throw new Error('Invalid transaction at row ' + (index + 1) + '.');
+    if (ids.has(row.id)) throw new Error('Duplicate transaction ID within the backup at row ' + (index + 1) + '.');
+    ids.add(row.id);
+    return row;
+  });
+  return { exportedAt: value.exportedAt, transactions };
+}
+
+export function planLedgerRestore(incoming: readonly Transaction[], existing: readonly Transaction[]) {
+  const ledger = new Map(existing.map(entry => [entry.id, entry]));
+  const additions: Transaction[] = [];
+  const duplicates: string[] = [];
+  const conflicts: string[] = [];
+  for (const row of incoming) {
+    const saved = ledger.get(row.id);
+    if (!saved) additions.push(row);
+    else if (fields.every(field => saved[field] === row[field])) duplicates.push(row.id);
+    else conflicts.push(row.id);
+  }
+  return { additions, duplicates, conflicts };
+}
+
+export type LedgerRestorePlan = ReturnType<typeof planLedgerRestore>;
+
+export function sameRestorePlan(a: LedgerRestorePlan, b: LedgerRestorePlan): boolean {
+  const same = (left: string[], right: string[]) =>
+    left.length === right.length && left.every((value, index) => value === right[index]);
+  return same(a.additions.map(row => row.id), b.additions.map(row => row.id)) &&
+    same(a.duplicates, b.duplicates) && same(a.conflicts, b.conflicts);
+}
