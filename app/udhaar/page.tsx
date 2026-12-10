@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
+import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
 import type { ReminderLanguage } from '@/lib/udhaar-reminder';
 import { CustomerRepayment } from '@/components/customer-repayment';
@@ -51,6 +52,7 @@ function CustomerCard({ customer, language, onSave }: { customer: CustomerUdhaar
                 </p>
               </div>
               <span className="font-semibold tabular-nums">{money.format(entry.amount)}</span>
+              {entry.type === 'udhaar_repaid' && <CustomerReceipt entry={entry} language={language} />}
             </li>;
           })}
         </ul>
