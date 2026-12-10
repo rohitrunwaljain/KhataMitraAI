@@ -70,7 +70,7 @@ export function UdhaarDueDate({ entry, language, refresh, outstandingPaise = 0, 
         </Button>}
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setOriginal(null); setMessage(''); }}>{c.text('cancel')}</Button>
       </div>
-    </form> : <Button type="button" variant="outline" size="sm" onClick={() => { setOriginal(entry); setValue(date ?? ''); setMessage(''); }}>
+    </form> : <Button type="button" variant="outline" size="sm" className="hover:bg-slate-100 hover:text-slate-950" onClick={() => { setOriginal(entry); setValue(date ?? ''); setMessage(''); }}>
       {date ? t('Change due date', 'तारीख बदलें', 'तारीख बदला') : t('Add due date', 'तारीख जोड़ें', 'तारीख जोडा')}
     </Button>}
     {message && <p role="alert">{message}</p>}
