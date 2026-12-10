@@ -18,11 +18,12 @@ import { SarvamSpeechTest } from '@/components/sarvam-speech-test';
 import { NativeSpeechTest } from '@/components/native-speech-test';
 import { IndianAmountTest } from '@/components/indian-amount-test';
 import { CustomerNameTest } from '@/components/customer-name-test';
+import { LedgerBackupDownload } from '@/components/ledger-backup-download';
 import { Logo } from '@/components/logo';
 
 export default function ProfilePage() {
   const { settings, update } = useSettings();
-  const { transactions, clearAll } = useTransactions();
+  const { transactions, clearAll, loading, error } = useTransactions();
   const [micSupported] = useState(isSpeechRecognitionSupported());
   const [ttsSupported] = useState(isSpeechSynthesisSupported());
   const [testStatus, setTestStatus] = useState<'idle' | 'playing' | 'done'>('idle');
@@ -68,17 +69,6 @@ export default function ProfilePage() {
         voiceId: settings.voiceId,
       },
     );
-  };
-
-  const handleExport = () => {
-    const data = JSON.stringify(transactions, null, 2);
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `khatamitra-export-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleReset = () => {
@@ -291,16 +281,7 @@ export default function ProfilePage() {
               <h2 className="text-sm font-semibold text-navy">Data Management</h2>
             </div>
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium">Export Data</p>
-                  <p className="text-xs text-muted-foreground">{transactions.length} transactions saved locally</p>
-                </div>
-                <Button variant="outline" size="sm" onClick={handleExport} disabled={transactions.length === 0}>
-                  <Download className="h-4 w-4 mr-1.5" />
-                  Export
-                </Button>
-              </div>
+              <LedgerBackupDownload count={transactions.length} loading={loading} error={error} />
               <div className="flex items-center justify-between pt-3 border-t border-border">
                 <div>
                   <p className="text-sm font-medium text-destructive">Reset All Data</p>
