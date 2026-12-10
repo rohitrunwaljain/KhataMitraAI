@@ -1,3 +1,6 @@
+import { parseGoalCommand } from '../parser/goal-command';
+import { goalStart, type GoalPeriod } from '../goals';
+import { goalVoice } from '../i18n/goals';
 import { goalQuestion, healthPeriod, insightQuestion } from '../parser/khata';
 import { speakHindiAmount } from '../i18n/hindiAmount';
 import { amountVerificationReason, interimAmountCandidate, parseSpokenDigits, type InterimAmountCandidate } from './amountValidation';
@@ -119,6 +122,7 @@ export type ConversationListener = (event: ConversationEvent) => void;
 export interface ConversationConfig {
   onSpeak: (text: string, onEnd: () => void) => void;
   onSave: (tx: PendingTransaction) => Promise<string>;
+  onGoalSave?: (period: GoalPeriod, paise: number, start: string) => 'saved' | 'failed' | 'rollover';
   onQuery: (query: NonNullable<ParseResult['query']>) => Promise<{ text: string; speech: string }>;
   /**
    * Called when the machine wants to resume listening automatically
@@ -198,6 +202,59 @@ export class ConversationMachine {
   private echoGuardUntil = 0;
   private speechSequence = 0;
   private speaking = false;
+  private goalDraft: { period: GoalPeriod; paise: number; start: string } | null = null;
+
+  private get goalCopy() {
+    const lang = this.config.getLanguage?.();
+    return goalVoice(lang === 'hi' || lang === 'mr' ? lang : 'en');
+  }
+
+  private sayGoal(text: string) {
+    this.speak({ text, speech: text }, this.goalDraft ? 'confirming' : this.restingState(), !!this.goalDraft);
+  }
+
+  private finishGoal(confirm: boolean) {
+    const goal = this.goalDraft;
+    if (!goal) return;
+    this.goalDraft = null;
+    let result: 'saved' | 'failed' | 'rollover' | 'cancelled' = 'cancelled';
+    if (confirm) {
+      try {
+        result = this.config.onGoalSave?.(goal.period, goal.paise, goal.start) ?? 'failed';
+      } catch {
+        result = 'failed';
+      }
+    }
+    this.sayGoal(this.goalCopy[result]);
+  }
+
+  private goalTurn(text: string, alternatives: string[] = []): boolean {
+    const q = normalize(text).replace(/[?.!।,]+$/u, '').trim();
+    const command = parseGoalCommand(q);
+    if (!command && !this.goalDraft) return false;
+    if (command) {
+      if (command === 'invalid' || !this.config.onGoalSave || alternatives.some(value => {
+        const alternate = parseGoalCommand(value);
+        return alternate && (alternate === 'invalid' || alternate.period !== command.period || alternate.paise !== command.paise);
+      })) {
+        this.goalDraft = null;
+        this.sayGoal(this.goalCopy.invalid);
+        return true;
+      }
+      this.goalDraft = { ...command, start: goalStart(command.period, new Date()) };
+      this.sayGoal(this.goalCopy.confirm(command.period, command.paise));
+      return true;
+    }
+    const yes = /^(?:yes|yeah|haan|han|हाँ|हां|हा|हो|होय|yes save it)$/u;
+    const no = /^(?:no|cancel|nahi|nahin|नहीं|नही|नको|रद्द|रद्द करो|रद्द करा)$/u;
+    if (no.test(q)) this.finishGoal(false);
+    else if (yes.test(q) && !alternatives.some(value => no.test(normalize(value).replace(/[?.!।,]+$/u, '').trim()))) {
+      this.finishGoal(true);
+    } else {
+      this.sayGoal(this.goalCopy.retry);
+    }
+    return true;
+  }
   private disposed = false;
   private needsAmount = false;
   private verificationReason?: string;
@@ -278,6 +335,10 @@ export class ConversationMachine {
 
   handleTranscript(transcript: string, alternatives?: string[], raw = transcript, confidence?: (number | undefined)[]): boolean {
     if (this.isBusy() || this.disposed) return false;
+    if (this.goalDraft || parseGoalCommand(transcript)) {
+      if (this.isEcho(transcript)) return false;
+      return this.goalTurn(transcript, alternatives);
+    }
     if (goalQuestion(transcript) || insightQuestion(transcript) || healthPeriod(transcript)) {
       if (this.isEcho(transcript)) return false;
       return this.reportQuestion(transcript);
@@ -709,6 +770,7 @@ export class ConversationMachine {
   }
 
   manualConfirm(): void {
+    if (this.goalDraft && !this.isBusy() && !this.disposed) { this.finishGoal(true); return; }
     const tx = this.pending;
     if (this.isBusy() || this.disposed || !tx || this.needsAmount || this.verificationReason || this.requiresName()) return;
     this.setState('saving', { pendingTransaction: tx, error: '' });
@@ -736,6 +798,7 @@ export class ConversationMachine {
 
   manualCancel(): void {
     if (this.state === 'saving' || this.speaking || this.disposed) return;
+    if (this.goalDraft) { this.finishGoal(false); return; }
     this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;
@@ -813,7 +876,7 @@ export class ConversationMachine {
     this.speaking = true;
     const sequence = ++this.speechSequence;
     const partial = {
-      responseText: response.text, responseSpeech: response.speech, pendingTransaction: this.pending,
+      responseText: response.text, responseSpeech: response.speech, pendingTransaction: this.goalDraft ? null : this.pending,
     };
     this.setState('speaking', partial);
     this.config.onSpeak(response.speech, () => {
@@ -828,7 +891,7 @@ export class ConversationMachine {
 
   handleTextInput(text: string): void {
     if (!text.trim() || this.isBusy() || this.disposed) return;
-    if (this.reportQuestion(text)) return;
+    if (this.goalTurn(text) || this.reportQuestion(text)) return;
     if (this.restingState() === 'awaiting_name' && !this.isAmountCorrection(text)) {
       if (NAME_CANCEL.test(normalize(text))) this.manualCancel();
       else if (!this.manualCorrectName(text)) this.nameCaptureFailed();
@@ -874,6 +937,7 @@ export class ConversationMachine {
 
   reset(): void {
     if (this.isBusy()) return;
+    if (this.goalDraft) { this.finishGoal(false); return; }
     this.typeDraft = null;
     this.pending = null;
     this.needsAmount = false;

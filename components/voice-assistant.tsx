@@ -506,7 +506,7 @@ export function VoiceAssistant({ state, actions, liveTranscript }: VoiceAssistan
 
   const micDisabled = (isProcessing && !state.transcribing) || isSpeaking || isSaving;
   const showPendingCard = state.pendingTransaction !== null && !isSuccess;
-  const showTextInput = state.state === 'awaiting_type' || !!state.pendingTransaction || !state.supported || isError;
+  const showTextInput = isConfirming || state.state === 'awaiting_type' || !!state.pendingTransaction || !state.supported || isError;
 
   const [showMicHelp, setShowMicHelp] = useState(false);
 

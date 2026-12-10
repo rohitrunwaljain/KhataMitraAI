@@ -109,7 +109,7 @@ export default function AppPage() {
 
   const knownNames = useMemo(() => getPartyNames(transactions), [transactions]);
   const { state, actions, liveTranscript } = useVoice(settings, saveTransaction, getQueryResult, knownNames,
-    (type) => transactions.filter((transaction) => transaction.type === type).slice(0, 30).map(({ amount }) => amount));
+    (type) => transactions.filter((transaction) => transaction.type === type).slice(0, 30).map(({ amount }) => amount), goals.save);
 
   return (
     <div className="min-h-screen gradient-mesh">

@@ -83,3 +83,56 @@ test('multilingual goal queries preserve pending drafts for voice and text', asy
   assert.equal(parseCommand('Show my business health report').query?.type, 'business_health');
   assert.equal(parseCommand('Show my business alerts').query?.type, 'business_insights');
 });
+
+test('voice goal setting reads back the amount, then writes only on confirmation', async () => {
+  for (const [lang, text, reply, period, paise] of [
+    ['en', 'Set weekly sales goal to 10,000', 'yes', 'week', 1000000],
+    ['hi', 'इस हफ्ते की बिक्री का लक्ष्य दस हज़ार रुपये रखो', 'हाँ', 'week', 1000000],
+    ['mr', 'या महिन्यात विक्रीचे उद्दिष्ट वीस हजार रुपये ठेवा', 'हो', 'month', 2000000],
+  ] as const) {
+    const saves: unknown[] = [];
+    let spoken = '';
+    const machine = new ConversationMachine({
+      onSpeak(value, done) { spoken = value; done(); },
+      getLanguage: () => lang,
+      onGoalSave(p, amount, start) { saves.push([p, amount, start]); return 'saved'; },
+      async onSave() { saves.push('transaction'); return 'unexpected'; },
+      async onQuery() { return { text:'',speech:'' }; },
+    });
+    machine.handleTranscript('Aaj 500 rupaye ki bikri hui');
+    const pending = structuredClone(machine.getPending());
+    assert.ok(pending);
+    machine.handleTranscript(text);
+    assert.equal(machine.getState(), 'confirming');
+    assert.ok(spoken.includes(goalCopy(lang).money(paise)));
+    assert.deepEqual(saves, []);
+    machine.handleTranscript(reply);
+    assert.deepEqual(saves, [[period, paise, goalStart(period, new Date())]]);
+    assert.deepEqual(machine.getPending(), pending);
+  }
+});
+
+test('ambiguous edits and conflicting confirms do not write, and cancellation preserves the ledger draft', () => {
+  let writes = 0;
+  const machine = new ConversationMachine({
+    onSpeak(_, done) { done(); },
+    onGoalSave() { writes++; return 'saved'; },
+    async onSave() { writes++; return 'unexpected'; },
+    async onQuery() { return { text:'',speech:'' }; },
+  });
+  machine.handleTranscript('Aaj paanch hazaar udhaar diye');
+  const pending = structuredClone(machine.getPending());
+  for (const command of ['Set sales goal to 10000', 'Set weekly sales goal to -300', 'Set monthly target to 3 or 5']) {
+    machine.handleTranscript(command);
+    assert.equal(machine.getState(), 'awaiting_name');
+    assert.deepEqual(machine.getPending(), pending);
+  }
+  machine.handleTranscript('Set weekly sales goal to 10000', ['Set weekly sales goal to 1000']);
+  assert.equal(machine.getState(), 'awaiting_name');
+  machine.handleTranscript('Set monthly sales goal to 20000');
+  machine.handleTranscript('yes', ['no']);
+  assert.equal(machine.getState(), 'confirming');
+  machine.handleTextInput('cancel');
+  assert.equal(writes, 0);
+  assert.deepEqual(machine.getPending(), pending);
+});

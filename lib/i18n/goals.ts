@@ -30,3 +30,17 @@ export function goalSummary(period: GoalPeriod, progress: GoalProgress | null, c
   const amountLeft = remaining ? c.remaining + ' ' + c.money(remaining) : c.reached + ' · ' + c.above + ' ' + c.money(above);
   return [c[period], c.recorded + ' ' + c.money(sales), c.target + ' ' + c.money(target), c.pct(percent), amountLeft].join(' · ');
 }
+
+export function goalVoice(language: Language) {
+  const c = goalCopy(language);
+  const { t } = c;
+  return {
+    invalid: t('Say one amount and whether it is for this week or this month.', 'एक रकम और अवधि बताएं, इस हफ्ते या इस महीने।', 'एक रक्कम आणि कालावधी सांगा, या आठवड्यासाठी किंवा या महिन्यासाठी.'),
+    confirm: (period: GoalPeriod, paise: number) => c[period] + ' · ' +
+      t('Set the sales target to ', 'बिक्री का लक्ष्य ', 'विक्रीचे उद्दिष्ट ') + c.money(paise) +
+      t('? Say yes or cancel.', ' कर दूँ? हाँ या रद्द बोलें।', ' ठेवू का? हो किंवा रद्द म्हणा.'),
+    retry: t('Say yes to save the sales target, or cancel.', 'लक्ष्य सेव करने के लिए हाँ बोलें, या रद्द बोलें।', 'उद्दिष्ट जतन करण्यासाठी हो म्हणा किंवा रद्द म्हणा.'),
+    cancelled: t('Sales goal change cancelled.', 'लक्ष्य में बदलाव रद्द हुआ।', 'उद्दिष्टातील बदल रद्द झाला.'),
+    saved: c.saved, failed: c.failed, rollover: c.rollover,
+  };
+}

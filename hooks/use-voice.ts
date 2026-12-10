@@ -79,13 +79,14 @@ export function useVoice(
   onQuery: ConversationConfig['onQuery'],
   knownNames?: readonly string[],
   getRecentAmounts?: ConversationConfig['getRecentAmounts'],
+  onGoalSave?: ConversationConfig['onGoalSave'],
 ): { state: VoiceState; actions: VoiceActions; liveTranscript: LiveTranscript } {
   const [state, setState] = useState(initialState);
   const [liveTranscript] = useState(createLiveTranscript);
-  const latest = useRef({ settings, onSave, onQuery, knownNames, getRecentAmounts });
+  const latest = useRef({ settings, onSave, onQuery, knownNames, getRecentAmounts, onGoalSave });
   useEffect(() => {
-    latest.current = { settings, onSave, onQuery, knownNames, getRecentAmounts };
-  }, [settings, onSave, onQuery, knownNames, getRecentAmounts]);
+    latest.current = { settings, onSave, onQuery, knownNames, getRecentAmounts, onGoalSave };
+  }, [settings, onSave, onQuery, knownNames, getRecentAmounts, onGoalSave]);
 
   const actionsRef = useRef<VoiceActions>({
     toggleMic() {}, manualConfirm() {}, manualCancel() {},
@@ -497,6 +498,7 @@ export function useVoice(
       onInterpreted: () => { interpretedAt = performance.now(); },
       getRecentAmounts: (type) => latest.current.getRecentAmounts?.(type) ?? [],
       getKnownNames: () => latest.current.knownNames ?? [],
+      onGoalSave: (period, paise, start) => latest.current.onGoalSave?.(period, paise, start) ?? 'failed',
       onSave: (tx) => latest.current.onSave(tx),
       onQuery: (query) => latest.current.onQuery(query),
       onResumeListening: () => { if (mounted && handsFree) listen(true); },
