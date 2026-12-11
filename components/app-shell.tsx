@@ -5,15 +5,15 @@ import { BottomNav } from '@/components/bottom-nav';
 
 /**
  * Wraps the app layout. Shows the BottomNav (sidebar/mobile nav)
- * only on application routes, not on the landing page.
+ * only on application routes.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isLandingPage = pathname === '/';
+  const isPublicPage = pathname === '/' || pathname === '/demo';
 
   return (
     <>
-      {!isLandingPage && <BottomNav />}
+      {!isPublicPage && <BottomNav />}
       {children}
     </>
   );

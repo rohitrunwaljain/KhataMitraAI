@@ -58,12 +58,16 @@ export function BusinessHealthReport({
   transactions,
   period,
   language,
+  now,
+  allowDownload = true,
 }: {
   transactions: Transaction[];
   period: Period;
   language: Language;
+  now?: Date;
+  allowDownload?: boolean;
 }) {
-  const r = businessHealth(transactions, period);
+  const r = businessHealth(transactions, period, now);
   const c = labels(language);
   const { stamp, money, pct, t } = c;
   const d = r.dates;
@@ -86,7 +90,7 @@ export function BusinessHealthReport({
           </p>
         )}
         {!r.hasHistory && <p className={card}>{c.noHistory}</p>}
-        {r.hasHistory && <PdfDownloadButton language={language} getDocument={() => businessHealthPdf(r, language)} />}
+        {allowDownload && r.hasHistory && <PdfDownloadButton language={language} getDocument={() => businessHealthPdf(r, language)} />}
       </div>
       {r.hasHistory && (
         <>
