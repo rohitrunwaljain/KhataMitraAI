@@ -1,3 +1,4 @@
+import { differenceInCalendarDays } from 'date-fns';
 import { isUdhaarDueDate, udhaarDueStatus } from './udhaar-due-dates';
 import type { CustomerUdhaar } from './udhaar-history';
 
@@ -47,4 +48,16 @@ export function summarizeUdhaarCollections(
       b.amountPaise - a.amountPaise || (a.key < b.key ? -1 : a.key === b.key ? 0 : 1));
   }
   return result;
+}
+
+export const followUpFilters = ['all', 'never', 'sevenDays'] as const;
+export type FollowUpFilter = typeof followUpFilters[number];
+
+export function matchesFollowUp(filter: FollowUpFilter, lastSentAt: string | undefined, today: string) {
+  if (filter === 'all') return true;
+  if (filter === 'never') return lastSentAt === undefined;
+  if (lastSentAt === undefined) return false;
+  const sent = new Date(lastSentAt);
+  if (!Number.isFinite(+sent)) return false;
+  return differenceInCalendarDays(new Date(today + 'T00:00:00'), sent) >= 7;
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeUdhaarCollections } from '../lib/udhaar-collections';
+import { matchesFollowUp, summarizeUdhaarCollections } from '../lib/udhaar-collections';
 import { createDueDateReminder } from '../lib/udhaar-reminder';
 import { outstandingCreditByEntry } from '../lib/udhaar-due-dates';
 import { filterCustomers, getCustomerUdhaarHistory } from '../lib/udhaar-history';
@@ -69,4 +69,15 @@ test('due-date reminders use only the selected group and aggregate matching date
   assert.doesNotMatch(english, /₹500|₹250/);
   assert.match(createDueDateReminder(groups.today.customers[0], 'today', 'hi'), /आज भुगतान देय है: ₹500/);
   assert.match(createDueDateReminder(groups.upcoming.customers[0], 'upcoming', 'mr'), /येणारी देयके: ₹[२५०250]+/);
+});
+
+test('follow-up filters distinguish missing reminders from the seven-day calendar boundary', () => {
+  const localTime = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+  assert.equal(matchesFollowUp('never', undefined, today), true);
+  assert.equal(matchesFollowUp('never', localTime(4, 23), today), false);
+  assert.equal(matchesFollowUp('sevenDays', undefined, today), false);
+  assert.equal(matchesFollowUp('sevenDays', localTime(4, 23), today), true);
+  assert.equal(matchesFollowUp('sevenDays', localTime(5, 0), today), false);
+  assert.equal(matchesFollowUp('sevenDays', localTime(11, 0), today), false);
+  assert.equal(matchesFollowUp('all', undefined, today), true);
 });
