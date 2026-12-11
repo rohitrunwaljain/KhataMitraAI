@@ -187,7 +187,7 @@ export default function UdhaarPage() {
               <input id="customer-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
                 className="w-full rounded-xl border bg-card px-4 py-3" />
             </div>}
-            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} history={reminderHistory} markSent={markSent} />
+            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} history={reminderHistory} markSent={markSent} today={today} historyUnavailable={historyUnavailable} />
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
