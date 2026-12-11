@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cn } from '@/lib/utils';
 
 interface LogoProps {
@@ -23,8 +24,11 @@ const sizes = {
  * consistent use across header, footer, and application.
  */
 function LogoIcon({ size }: { size: number }) {
+  const gradient = useId();
   return (
     <svg
+      aria-hidden="true"
+      className="shrink-0"
       width={size}
       height={size}
       viewBox="0 0 32 32"
@@ -32,13 +36,13 @@ function LogoIcon({ size }: { size: number }) {
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        <linearGradient id="km-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#0D9488" />
           <stop offset="100%" stopColor="#0284C7" />
         </linearGradient>
       </defs>
       {/* Rounded square background */}
-      <rect width="32" height="32" rx="8" fill="url(#km-grad)" />
+      <rect width="32" height="32" rx="8" fill={`url(#${gradient}) #0D9488`} />
 
       {/* Ledger book base */}
       <path

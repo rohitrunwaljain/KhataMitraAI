@@ -149,7 +149,7 @@ export function ManualEntry({ onSave, language }: ManualEntryProps) {
         <Button
           onClick={handleSave}
           disabled={saving || !amount}
-          className="min-h-[44px] w-full bg-teal-800 text-white hover:bg-teal-900"
+          className="min-h-[44px] w-full bg-[#08685F] text-white hover:bg-[#064F49]"
         >
           {saving ? (
             <Loader2 className="h-4 w-4 mr-2 animate-spin" />
