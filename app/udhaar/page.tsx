@@ -7,7 +7,7 @@ import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
 import { UdhaarCollections } from '@/components/udhaar-collections';
 import { ReminderHistory } from '@/components/udhaar-reminder-history';
-import { readReminderHistory, recordUdhaarReminder, reminderHistoryKey, type ReminderRecord } from '@/lib/udhaar-reminder-history';
+import { readReminderHistory, recordUdhaarReminder, reminderHistoryKey, undoUdhaarReminder, type ReminderRecord } from '@/lib/udhaar-reminder-history';
 import { summarizeUdhaarCollections, type CollectionCustomer, type CollectionPeriod } from '@/lib/udhaar-collections';
 import { UdhaarDueDate } from '@/components/udhaar-due-date';
 import { localUdhaarDay, outstandingCreditByEntry } from '@/lib/udhaar-due-dates';
@@ -29,7 +29,7 @@ function customerHistoryId(key: string) {
   return 'udhaar-customer-' + encodeURIComponent(key);
 }
 
-function CustomerCard({ customer, language, ledger, refresh, outstanding, today, reminders, historyUnavailable, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; outstanding: ReadonlyMap<string, number>; today: string; reminders: ReminderRecord[]; historyUnavailable: boolean; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
+function CustomerCard({ customer, language, ledger, refresh, outstanding, today, reminders, historyUnavailable, onUndoReminder, onSave }: { customer: CustomerUdhaar; ledger: Transaction[]; outstanding: ReadonlyMap<string, number>; today: string; reminders: ReminderRecord[]; historyUnavailable: boolean; onUndoReminder: (record: ReminderRecord) => 'removed' | 'missing' | 'changed'; refresh: () => Promise<void>; language: ReminderLanguage; onSave: (review: RepaymentReview) => Promise<'saved' | 'changed'> }) {
   const c = ledgerLabels(language);
   const date = new Intl.DateTimeFormat(c.locale, { dateStyle: 'medium' });
   return (
@@ -53,7 +53,7 @@ function CustomerCard({ customer, language, ledger, refresh, outstanding, today,
           <div><dt>{c.text('repaid')}</dt><dd className="font-semibold">{c.money(customer.repaid)}</dd></div>
         </dl>
         <CustomerRepayment name={customer.name} balance={customer.balance} language={language} onSave={onSave} />
-        <ReminderHistory records={reminders} language={language} unavailable={historyUnavailable} />
+        <ReminderHistory records={reminders} language={language} unavailable={historyUnavailable} onUndo={onUndoReminder} />
         <CustomerReminder name={customer.name} balance={customer.balance} language={language} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">{c.text('history')}</h2>
@@ -126,6 +126,13 @@ export default function UdhaarPage() {
     setHistoryUnavailable(false);
   }
 
+  function undoReminder(record: ReminderRecord) {
+    const result = undoUdhaarReminder(localStorage, record);
+    setReminders(result.history);
+    setHistoryUnavailable(false);
+    return result.status;
+  }
+
   const [search, setSearch] = useState('');
   const [tick, setTick] = useState(Date.now);
   useEffect(() => {
@@ -191,7 +198,7 @@ export default function UdhaarPage() {
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} reminders={reminderHistory.get(customer.key) ?? []} historyUnavailable={historyUnavailable} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} reminders={reminderHistory.get(customer.key) ?? []} historyUnavailable={historyUnavailable} onUndoReminder={undoReminder} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>
