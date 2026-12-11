@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,15 +13,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { TransactionType, PaymentMethod } from '@/lib/types';
+import type { AppSettings, TransactionType, PaymentMethod } from '@/lib/types';
 import { TRANSACTION_TYPE_LABELS } from '@/lib/types';
+import { copy } from '@/lib/khata';
 import type { PendingTransaction } from '@/lib/voice/conversation';
 
 interface ManualEntryProps {
+  language: AppSettings['language'];
   onSave: (tx: PendingTransaction) => Promise<string>;
 }
 
-export function ManualEntry({ onSave }: ManualEntryProps) {
+export function ManualEntry({ onSave, language }: ManualEntryProps) {
+  const id = useId();
+  const t = (en: string, hi: string, mr: string) => ({ en, hi, mr })[language];
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [type, setType] = useState<TransactionType>('sale');
@@ -58,97 +62,101 @@ export function ManualEntry({ onSave }: ManualEntryProps) {
       <Button
         variant="outline"
         onClick={() => setOpen(true)}
-        className="w-full border-dashed"
+        className="min-h-[44px] w-full border-slate-300 bg-card text-navy hover:bg-slate-100 hover:text-slate-950"
       >
         <Plus className="h-4 w-4 mr-2" />
-        Manual Entry
+        {t('Manual Entry', 'हाथ से एंट्री करें', 'हाताने नोंद करा')}
       </Button>
     );
   }
 
   return (
-    <Card className="p-4 animate-scale-in">
+    <Card className="p-3 sm:p-4" lang={language}>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-navy">Add Transaction</h3>
+        <h3 className="text-sm font-semibold text-navy">{t('Add Transaction', 'लेन-देन जोड़ें', 'व्यवहार जोडा')}</h3>
         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-          Cancel
+          {t('Cancel', 'रद्द करें', 'रद्द करा')}
         </Button>
       </div>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label className="text-xs">Type</Label>
+            <Label htmlFor={id + '-type'} className="text-sm">{t('Type', 'प्रकार', 'प्रकार')}</Label>
             <Select value={type} onValueChange={(v) => setType(v as TransactionType)}>
-              <SelectTrigger className="h-9 text-sm">
+              <SelectTrigger id={id + '-type'} className="min-h-[44px] text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(TRANSACTION_TYPE_LABELS).map(([key, labels]) => (
                   <SelectItem key={key} value={key}>
-                    {labels.en}
+                    {language === 'mr' ? copy.mr[key as TransactionType] : labels[language]}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label className="text-xs">Amount (₹)</Label>
+            <Label htmlFor={id + '-amount'} className="text-sm">{t('Amount (₹)', 'राशि (₹)', 'रक्कम (₹)')}</Label>
             <Input
+              id={id + '-amount'}
               type="number"
+              inputMode="numeric"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="0"
-              className="h-9"
+              className="min-h-[44px]"
             />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label className="text-xs">Party Name</Label>
+            <Label htmlFor={id + '-party'} className="text-sm">{t('Party Name', 'नाम', 'नाव')}</Label>
             <Input
+              id={id + '-party'}
               value={partyName}
               onChange={(e) => setPartyName(e.target.value)}
-              placeholder="Optional"
-              className="h-9"
+              placeholder={t('Optional', 'वैकल्पिक', 'ऐच्छिक')}
+              className="min-h-[44px]"
             />
           </div>
           <div>
-            <Label className="text-xs">Payment Method</Label>
+            <Label htmlFor={id + '-payment'} className="text-sm">{t('Payment Method', 'भुगतान का तरीका', 'पेमेंट पद्धत')}</Label>
             <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}>
-              <SelectTrigger className="h-9 text-sm">
+              <SelectTrigger id={id + '-payment'} className="min-h-[44px] text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="cash">Cash</SelectItem>
+                <SelectItem value="cash">{t('Cash', 'नकद', 'रोख')}</SelectItem>
                 <SelectItem value="upi">UPI</SelectItem>
-                <SelectItem value="card">Card</SelectItem>
-                <SelectItem value="cheque">Cheque</SelectItem>
-                <SelectItem value="credit">Credit</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                <SelectItem value="card">{t('Card', 'कार्ड', 'कार्ड')}</SelectItem>
+                <SelectItem value="cheque">{t('Cheque', 'चेक', 'धनादेश')}</SelectItem>
+                <SelectItem value="credit">{t('Credit', 'उधार', 'उधारी')}</SelectItem>
+                <SelectItem value="other">{t('Other', 'अन्य', 'इतर')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </div>
         <div>
-          <Label className="text-xs">Description</Label>
+          <Label htmlFor={id + '-description'} className="text-sm">{t('Description', 'विवरण', 'तपशील')}</Label>
           <Input
+            id={id + '-description'}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional notes"
-            className="h-9"
+            placeholder={t('Optional notes', 'वैकल्पिक टिप्पणी', 'ऐच्छिक टिपण')}
+            className="min-h-[44px]"
           />
         </div>
         <Button
           onClick={handleSave}
           disabled={saving || !amount}
-          className="w-full bg-teal hover:bg-teal/90 text-white"
+          className="min-h-[44px] w-full bg-[#08685F] text-white hover:bg-[#064F49]"
         >
           {saving ? (
             <Loader2 className="h-4 w-4 mr-2 animate-spin" />
           ) : (
             <Plus className="h-4 w-4 mr-2" />
           )}
-          Save Transaction
+          {t('Save Transaction', 'लेन-देन सेव करें', 'व्यवहार जतन करा')}
         </Button>
       </div>
     </Card>

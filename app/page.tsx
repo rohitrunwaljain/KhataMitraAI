@@ -1,155 +1,123 @@
-'use client';
-
-import { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Mic, BookText, HandCoins, BarChart3, Languages, CheckCircle2, ArrowRight,
-  Menu, X, Sparkles, Volume2, PenLine, Store, ShoppingCart, PackageCheck,
-  Wallet, TrendingUp, ShieldCheck, ChevronRight,
+  X, Sparkles, Volume2, PenLine, Store, ShoppingCart, PackageCheck,
+  Wallet, TrendingUp, ShieldCheck, CirclePlay, CalendarClock, FileDown, Target, MessageSquareText, MessageCircle, BellRing, ListChecks,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/logo';
 
-/* ─── Navbar ──────────────────────────────────────────────── */
+const openApp = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#08685F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#064F49] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#08685F]';
 
 function Navbar() {
-  const [open, setOpen] = useState(false);
-  const links = [
-    { href: '#features', label: 'Features' },
-    { href: '#how-it-works', label: 'How It Works' },
-    { href: '#who-its-for', label: "Who It's For" },
-    { href: '#about', label: 'About' },
-  ];
-
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-lg border-b border-border/60">
-      <nav className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between">
-        <Link href="/"><Logo size="sm" showText={true} /></Link>
-        <div className="hidden md:flex items-center gap-8">
-          {links.map((l) => (
-            <a key={l.href} href={l.href} className="text-sm font-medium text-muted-foreground hover:text-navy transition-colors">{l.label}</a>
-          ))}
-          <Link href="/app" className="flex items-center gap-1.5 rounded-xl gradient-teal text-white text-sm font-semibold px-5 py-2.5 shadow-sm hover:shadow-md transition-all hover:scale-[1.02]">
-            Launch App <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+    <header className="border-b bg-card">
+      <nav aria-label="Main navigation" className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-6">
+        <Link href="/" aria-label="KhataMitra AI home" className="inline-flex min-h-[44px] min-w-0 items-center">
+          <Logo size="sm" showText />
+        </Link>
+        <div className="flex shrink-0 items-center gap-4">
+          <a href="#special-features" className="hidden min-h-[44px] items-center text-sm font-medium text-navy hover:underline lg:inline-flex">Special Features</a>
+          <a href="#features" className="hidden min-h-[44px] items-center text-sm font-medium text-navy underline-offset-4 hover:underline sm:inline-flex">Features</a>
+          <Link href="/app" className={openApp + ' px-3'}>Open KhataMitra AI <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" /></Link>
         </div>
-        <button onClick={() => setOpen(!open)} className="md:hidden flex items-center justify-center h-9 w-9 rounded-lg hover:bg-secondary" aria-label="Toggle menu">
-          {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
       </nav>
-      {open && (
-        <div className="md:hidden border-t border-border bg-white animate-fade-in">
-          <div className="px-4 py-4 space-y-3">
-            {links.map((l) => (
-              <a key={l.href} href={l.href} onClick={() => setOpen(false)} className="block text-sm font-medium text-muted-foreground hover:text-navy py-1">{l.label}</a>
-            ))}
-            <Link href="/app" onClick={() => setOpen(false)} className="flex items-center justify-center gap-1.5 rounded-xl gradient-teal text-white text-sm font-semibold px-5 py-2.5">
-              Launch App <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      )}
     </header>
   );
 }
 
-/* ─── Shopkeeper Illustration (SVG) ───────────────────────── */
-
-function ShopkeeperIllustration() {
-  return (
-    <svg viewBox="0 0 200 180" className="w-full max-w-[260px]" fill="none" xmlns="http://www.w3.org/2000/svg">
-      {/* Shop background */}
-      <rect x="20" y="40" width="160" height="120" rx="6" fill="#0B192F" opacity="0.08" />
-      {/* Shelves with items */}
-      <rect x="30" y="55" width="65" height="8" rx="2" fill="#0D9488" opacity="0.2" />
-      <rect x="30" y="70" width="65" height="8" rx="2" fill="#0D9488" opacity="0.15" />
-      <circle cx="38" cy="59" r="3" fill="#0D9488" opacity="0.4" />
-      <circle cx="48" cy="59" r="3" fill="#0D9488" opacity="0.4" />
-      <circle cx="58" cy="59" r="3" fill="#0D9488" opacity="0.4" />
-      <rect x="35" y="72" width="6" height="5" rx="1" fill="#0284C7" opacity="0.3" />
-      <rect x="45" y="72" width="6" height="5" rx="1" fill="#0284C7" opacity="0.3" />
-      <rect x="55" y="72" width="6" height="5" rx="1" fill="#0284C7" opacity="0.3" />
-
-      {/* Shopkeeper body (simplified, stylized) */}
-      {/* Shoulders/torso */}
-      <path d="M110 120 Q110 100 125 95 Q140 100 140 120 L140 160 L110 160 Z" fill="#0D9488" opacity="0.85" />
-      {/* Head */}
-      <circle cx="125" cy="78" r="14" fill="#E8B88A" />
-      {/* Hair */}
-      <path d="M112 73 Q112 64 125 62 Q138 64 138 73 Q138 69 125 67 Q112 69 112 73" fill="#3D2817" />
-      {/* Glasses */}
-      <circle cx="120" cy="78" r="4" stroke="#0B192F" strokeWidth="1.5" fill="none" />
-      <circle cx="130" cy="78" r="4" stroke="#0B192F" strokeWidth="1.5" fill="none" />
-      <line x1="124" y1="78" x2="126" y2="78" stroke="#0B192F" strokeWidth="1" />
-      {/* Smile */}
-      <path d="M120 84 Q125 87 130 84" stroke="#0B192F" strokeWidth="1" fill="none" strokeLinecap="round" />
-
-      {/* Arm holding phone */}
-      <path d="M140 110 Q155 105 160 95" stroke="#E8B88A" strokeWidth="6" fill="none" strokeLinecap="round" />
-      {/* Phone */}
-      <rect x="153" y="80" width="18" height="30" rx="3" fill="#0B192F" />
-      <rect x="155" y="83" width="14" height="24" rx="1" fill="#0D9488" opacity="0.3" />
-      {/* Voice waves from phone */}
-      <path d="M175 88 Q180 88 180 92" stroke="#0D9488" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.6" />
-      <path d="M178 84 Q186 86 186 92" stroke="#0D9488" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.4" />
-      <path d="M181 80 Q192 84 192 92" stroke="#0D9488" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.3" />
-
-      {/* Counter */}
-      <rect x="20" y="140" width="100" height="25" rx="3" fill="#0B192F" opacity="0.12" />
-      {/* Items on counter */}
-      <rect x="35" y="130" width="12" height="12" rx="2" fill="#0D9488" opacity="0.3" />
-      <rect x="52" y="128" width="10" height="14" rx="2" fill="#0284C7" opacity="0.25" />
-      <circle cx="75" cy="135" r="6" fill="#F97316" opacity="0.2" />
-
-      {/* Ground */}
-      <rect x="0" y="160" width="200" height="20" fill="#0B192F" opacity="0.05" />
-    </svg>
-  );
-}
-
-/* ─── Hero ────────────────────────────────────────────────── */
-
 function Hero() {
   return (
-    <section className="relative pt-24 pb-12 md:pt-32 md:pb-16 overflow-hidden gradient-mesh">
-      <div className="max-w-7xl mx-auto px-4 md:px-8 grid md:grid-cols-2 gap-8 items-center">
-        <div className="text-center md:text-left">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/10 text-teal text-xs font-semibold px-3 py-1 mb-4">
-            <Sparkles className="h-3 w-3" /> BUILT FOR BHARAT
-          </span>
-          <h1 className="text-3xl md:text-5xl font-bold text-navy leading-tight mb-3">
-            India&apos;s Voice-First<br />Khata Book
+    <section className="bg-gradient-to-br from-[#DDF5EF] via-[#F1F9FC] to-[#DCEFFC]">
+      <div className="mx-auto grid max-w-6xl items-center gap-7 px-4 py-8 sm:px-6 sm:py-12 md:grid-cols-2">
+        <div>
+          <h1 className="max-w-xl text-3xl font-bold leading-tight tracking-tight text-navy sm:text-5xl">
+            <span className="block">Dukaan Aap Sambhalo,</span>
+            <span className="block text-[#08685F]">Hisaab KhataMitra Sambhale!</span>
           </h1>
-          <p className="text-lg md:text-xl font-semibold text-teal mb-3">
-            Ab Hisaab Likhna Nahi, Bas Bolna Hai!
+          <p className="mt-3 max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg">
+            Record sales, expenses, and Udhaar. See today’s numbers and which customers need a follow-up.
           </p>
-          <p className="text-sm md:text-base text-muted-foreground mb-6 max-w-lg md:mx-0 mx-auto leading-relaxed">
-            Meet your personal AI Munim. Record sales, expenses, purchases, payments and Udhaar simply by speaking in your everyday language.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 justify-center md:justify-start">
-            <Link href="/app" className="flex items-center justify-center gap-1.5 rounded-xl gradient-teal text-white text-sm font-semibold px-6 py-3 shadow-lg hover:shadow-xl transition-all hover:scale-[1.02]">
-              <Mic className="h-4 w-4" /> Try KhataMitra AI
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/app" className={openApp}>Open KhataMitra AI <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+            <a href="#special-features" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-navy underline underline-offset-4"><CirclePlay aria-hidden="true" className="h-4 w-4" />Explore special features</a>
+          </div>
+        </div>
+        <figure className="mx-auto w-full max-w-[340px] rounded-2xl border border-sky-200 bg-white/80 p-3 shadow-lg">
+          <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-x-2 text-sm text-slate-700">
+            <span>App screenshot · sample data</span>
+            <Link href="/app" className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#08685F] underline underline-offset-4">
+              Open live app <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>
-            <a href="#how-it-works" className="flex items-center justify-center gap-1.5 rounded-xl border border-border bg-white text-navy text-sm font-semibold px-6 py-3 hover:bg-secondary transition-colors">
-              See How It Works <ChevronRight className="h-4 w-4" />
-            </a>
-          </div>
-          <p className="text-xs text-muted-foreground mt-3">No signup required for the prototype</p>
-        </div>
-
-        {/* Right: Shopkeeper + phone mockup composite */}
-        <div className="flex justify-center items-center gap-2 md:gap-4">
-          <div className="hidden sm:block">
-            <ShopkeeperIllustration />
-          </div>
-          <PhoneMockupAI />
-        </div>
+          </figcaption>
+          <Image src="/khata-home-demo.webp" width={390} height={592} priority
+            alt="KhataMitra Home showing the AI Munim microphone, Manual Entry, and today’s sales and expenses with sample amounts"
+            className="h-auto w-full rounded-xl border bg-card" />
+        </figure>
       </div>
     </section>
   );
 }
 
-/* ─── Reusable phone mockups ──────────────────────────────── */
+const specialFeatures = [
+  {
+    icon: MessageSquareText, tone: 'bg-[#D7F4EB] text-[#075E55]', title: 'Ask Your Khata',
+    detail: 'Ask AI Munim by voice or text about recorded sales, expenses, and Udhaar in Hindi, Marathi, or English.',
+  },
+  {
+    icon: BarChart3, tone: 'bg-sky-100 text-sky-900', title: 'Business Health Report',
+    detail: 'Compare periods, review sales and expense trends, and see how much credit was given and recovered.',
+  },
+  {
+    icon: BellRing, tone: 'bg-amber-100 text-amber-900', title: 'Smart Business Insights',
+    detail: 'See prioritized in-app insights about changes in recorded sales, expenses, and Udhaar, with practical next steps.',
+  },
+  {
+    icon: Target, tone: 'bg-violet-100 text-violet-900', title: 'Sales Goals',
+    detail: 'Set weekly and monthly sales targets by voice or by hand, and track progress against recorded sales.',
+  },
+  {
+    icon: CalendarClock, tone: 'bg-rose-100 text-rose-900', title: 'Udhaar Collections',
+    detail: 'Set credit due dates and see overdue, due-today, and upcoming amounts. Check key balances on Home and filter overdue customers by their last reminder.',
+  },
+  {
+    icon: MessageCircle, tone: 'bg-[#D7F4EB] text-[#075E55]', title: 'Reminders and Receipts',
+    detail: 'Preview, edit, and copy due-date reminders to send manually. Track when you contacted a customer, undo mistaken marks, and prepare receipts for recorded repayments.',
+  },
+  {
+    icon: ListChecks, tone: 'bg-sky-100 text-sky-900', title: 'Searchable Ledger and Udhaar History',
+    detail: 'Filter Bahi Khata by date and review totals. Open a customer’s history to record repayments, correct names or amounts, and void or restore entries with a reason.',
+  },
+  {
+    icon: FileDown, tone: 'bg-violet-100 text-violet-900', title: 'PDFs and JSON Backup',
+    detail: 'Download receipts, statements, and reports as PDFs. Back up and restore your ledger and reminder history, with duplicate checks before restoring.',
+  },
+];
+
+function SpecialFeatures() {
+  return (
+    <section id="special-features" aria-labelledby="special-features-title" className="bg-[#F0F8F6] py-10 text-[#102C31] sm:py-14">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <h2 id="special-features-title" className="text-2xl font-bold sm:text-4xl">Special Features</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-700 sm:text-base">
+          From a spoken sale to a month-end report, see what KhataMitra can do with the entries you record.
+        </p>
+        <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {specialFeatures.map(({ icon: Icon, tone, title, detail }) => (
+            <li key={title} className="min-w-0 rounded-xl border border-[#CFE4DF] bg-white p-4 sm:p-5">
+              <span className={'mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg ' + tone}>
+                <Icon aria-hidden="true" className="h-5 w-5" />
+              </span>
+              <h3 className="font-semibold">{title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-slate-700">{detail}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
 
 function PhoneFrame({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -355,7 +323,7 @@ function Solution() {
           </p>
           <div className="space-y-2.5">
             {[
-              { icon: Mic, text: 'Speak naturally in Hindi, Hinglish or English' },
+              { icon: Mic, text: 'Speak naturally in Hindi, Marathi, or English' },
               { icon: CheckCircle2, text: 'Mitra confirms before saving anything' },
               { icon: BookText, text: 'Digital Bahi Khata — always organized, always accessible' },
             ].map((item) => (
@@ -528,7 +496,7 @@ function Features() {
     { icon: BookText, title: 'Digital Bahi Khata', desc: 'All your transactions organized in one digital ledger.' },
     { icon: HandCoins, title: 'Customer-wise Udhaar', desc: 'Track who owes you and how much, customer by customer.' },
     { icon: BarChart3, title: 'Daily Business Summary', desc: 'Get instant summaries of sales, expenses and Udhaar.' },
-    { icon: Languages, title: 'Hindi, Hinglish & English', desc: 'Speak naturally in your everyday language.' },
+    { icon: Languages, title: 'Hindi, Marathi & English', desc: 'Speak naturally in your everyday language.' },
     { icon: CheckCircle2, title: 'Voice Confirmation', desc: 'Review and confirm every voice entry before saving.' },
   ];
   return (
@@ -637,11 +605,11 @@ function Preview() {
       <div className="relative max-w-7xl mx-auto px-4 md:px-8">
         <div className="text-center mb-8">
           <h2 className="text-xl md:text-3xl font-bold mb-2">Product Preview</h2>
-          <p className="text-xs md:text-sm text-white/70">Accurate previews of the actual application — demo data shown</p>
+          <p className="text-xs md:text-sm text-white/70">Illustrative app screens with sample data</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6">
           {previews.map((p) => (
-            <div key={p.title} className="rounded-2xl bg-white/10 border border-white/15 p-4 backdrop-blur-sm flex flex-col items-center">
+            <div key={p.title} className="rounded-2xl bg-white/10 border border-white/15 p-3 backdrop-blur-sm flex flex-col items-center">
               <div className="mb-3">{p.mockup}</div>
               <h3 className="text-sm font-semibold text-center mb-1">{p.title}</h3>
               <p className="text-[11px] text-white/60 text-center">{p.desc}</p>
@@ -691,7 +659,7 @@ function FinalCTA() {
         <h2 className="text-xl md:text-3xl font-bold mb-3">Dukaan Aap Sambhalo, Hisaab KhataMitra Sambhale!</h2>
         <p className="text-sm text-white/70 mb-6">Experience a simpler way to manage your daily business accounts.</p>
         <Link href="/app" className="inline-flex items-center gap-1.5 rounded-xl gradient-teal text-white text-base font-semibold px-8 py-4 shadow-xl hover:shadow-2xl transition-all hover:scale-[1.03]">
-          Launch KhataMitra AI <ArrowRight className="h-4 w-4" />
+          Open KhataMitra AI <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
     </section>
@@ -713,22 +681,23 @@ function Footer() {
             <h4 className="text-xs font-semibold text-white/70 uppercase mb-3">Navigation</h4>
             <div className="space-y-1.5">
               <a href="#features" className="block text-xs text-white/50 hover:text-white transition-colors">Features</a>
+              <a href="#special-features" className="block text-xs text-white/50 hover:text-white transition-colors">Special Features</a>
               <a href="#how-it-works" className="block text-xs text-white/50 hover:text-white transition-colors">How It Works</a>
               <a href="#who-its-for" className="block text-xs text-white/50 hover:text-white transition-colors">Who It&apos;s For</a>
               <a href="#about" className="block text-xs text-white/50 hover:text-white transition-colors">About</a>
-              <Link href="/app" className="block text-xs text-teal hover:text-teal/80 transition-colors font-medium">Launch App</Link>
+              <Link href="/app" className="block text-xs text-teal hover:text-teal/80 transition-colors font-medium">Open KhataMitra AI</Link>
             </div>
           </div>
           <div>
             <h4 className="text-xs font-semibold text-white/70 uppercase mb-3">About</h4>
             <div className="space-y-1.5">
               <p className="text-xs text-white/50">Built for Scaler × Wispr Flow — Build Out Loud Hackathon</p>
-              <p className="text-xs text-white/50">This is a prototype. Transaction data is stored locally in your browser only.</p>
+              <p className="text-xs text-white/50">Ledger entries are stored locally in your browser.</p>
             </div>
           </div>
         </div>
         <div className="border-t border-white/10 pt-4 flex flex-col md:flex-row justify-between items-center gap-2">
-          <p className="text-xs text-white/40">© 2026 KhataMitra AI. Prototype — not a finished product.</p>
+          <p className="text-xs text-white/40">© 2026 KhataMitra AI.</p>
           <p className="text-xs text-white/40">Ledger entries are stored in this browser. Your browser may send audio to its speech recognition provider.</p>
         </div>
       </div>
@@ -736,14 +705,13 @@ function Footer() {
   );
 }
 
-/* ─── Main ────────────────────────────────────────────────── */
-
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main>
         <Hero />
+        <SpecialFeatures />
         <Problem />
         <Solution />
         <HowItWorks />

@@ -58,7 +58,7 @@ export function BottomNav() {
       </nav>
 
       {/* Mobile bottom navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-lg safe-area-pb">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-around px-2 py-1.5">
           {navItems.map((item) => {
             const isActive = pathname === item.href;
