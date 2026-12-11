@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { Sparkles, ArrowLeft, Mic } from 'lucide-react';
+import { CollectionsPreview } from '@/components/collections-preview';
 import { SalesGoals } from '@/components/sales-goals';
 import { useGoals } from '@/hooks/use-goals';
 import { goalCopy, goalSummary } from '@/lib/i18n/goals';
@@ -28,7 +29,7 @@ import { todaySummary, todaySales, todayExpenses, partyBalance, totalUdhaar, noO
 import { calculateDashboardStats, calculatePartyBalance, calculateTotalUdhaar, getPartyNames } from '@/lib/calculations';
 
 export default function AppPage() {
-  const { transactions, loading, error, refresh, stats, saveTransaction } = useTransactions();
+  const { ledger, transactions, loading, error, refresh, stats, saveTransaction } = useTransactions();
   const { settings } = useSettings();
 
   const [reportPeriod, setReportPeriod] = useState<Period>('week');
@@ -189,6 +190,8 @@ export default function AppPage() {
           </section>
 
           <SalesGoals model={goals} language={language} preview />
+
+          <CollectionsPreview ledger={ledger} language={language} loading={loading} unavailable={Boolean(error) || !reportStorageAvailable()} />
 
           {/* Dashboard Cards */}
           <div className="mb-6">
