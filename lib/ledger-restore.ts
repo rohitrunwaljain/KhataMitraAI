@@ -1,3 +1,4 @@
+import { validateReminderHistory, type ReminderRecord } from './udhaar-reminder-history';
 import { isUdhaarDueDate } from './udhaar-due-dates';
 import { ledgerBackupFormat, ledgerBackupVersion } from './ledger-backup';
 import { TRANSACTION_TYPE_LABELS, type PaymentMethod, type Transaction } from './types';
@@ -47,7 +48,7 @@ function isTransaction(value: unknown): value is Transaction {
     Object.keys(value).every(key => key === 'udhaarRestorations' || key === 'udhaarVoid' || key === 'customerNameEdits' || key === 'udhaarAmountEdits' || fields.some(field => field === key));
 }
 
-export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[] } {
+export function parseLedgerBackup(json: string): { exportedAt: string; transactions: Transaction[]; reminderHistory?: ReminderRecord[] } {
   let value: unknown;
   try { value = JSON.parse(json); } catch { throw new Error('This is not a valid JSON file.'); }
   if (!isRecord(value) || value.format !== ledgerBackupFormat || value.version !== ledgerBackupVersion) {
@@ -64,7 +65,8 @@ export function parseLedgerBackup(json: string): { exportedAt: string; transacti
     ids.add(row.id);
     return row;
   });
-  return { exportedAt: value.exportedAt, transactions };
+  const reminderHistory = value.reminderHistory === undefined ? undefined : validateReminderHistory(value.reminderHistory);
+  return { exportedAt: value.exportedAt, transactions, ...(reminderHistory ? { reminderHistory } : {}) };
 }
 
 export function sameTransaction(a: Transaction, b: Transaction) {
