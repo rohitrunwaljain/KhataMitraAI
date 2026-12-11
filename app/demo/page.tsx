@@ -3,10 +3,11 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, BarChart3, HandCoins, MessageSquareText } from 'lucide-react';
+import { DemoVoiceWalkthrough, type WalkthroughStep } from '@/components/demo-voice-walkthrough';
 import { AskKhata } from '@/components/ask-khata';
 import { BusinessHealthReport } from '@/components/business-health-report';
 import { Logo } from '@/components/logo';
-import { createDemoLedger } from '@/lib/demo-ledger';
+import { createDemoLedger, createDemoSampleSale } from '@/lib/demo-ledger';
 import { labels, periods } from '@/lib/i18n/business-health';
 import { ledgerLabels } from '@/lib/i18n/ledger';
 import { answerKhata } from '@/lib/khata';
@@ -29,7 +30,12 @@ export default function DemoPage() {
   const [view, setView] = useState<typeof views[number]['id']>('ask');
   const [period, setPeriod] = useState<Period>('week');
   const [question, setQuestion] = useState<KhataQuery>();
-  const { now, transactions } = useMemo(createDemoLedger, []);
+  const [step, setStep] = useState<WalkthroughStep>('idle');
+  const { now, transactions: initialLedger } = useMemo(createDemoLedger, []);
+  const sampleSale = useMemo(() => createDemoSampleSale(now), [now]);
+  const transactions = useMemo(() =>
+    step === 'saved' && sampleSale ? [...initialLedger, sampleSale] : initialLedger, [initialLedger, sampleSale, step]);
+  const todaySales = useMemo(() => answerKhata(transactions, { topic: 'sale', period: 'today' }, 'en', now).rows[0]?.[1], [transactions, now]);
   const groups = useMemo(() => {
     const customers = getCustomerUdhaarHistory(transactions);
     const balances = new Map(customers.flatMap(customer => [...outstandingCreditByEntry(customer.entries, now)]));
@@ -55,6 +61,7 @@ export default function DemoPage() {
           Explore a fictional kirana shop’s ledger as of {dates.date(now)}. Your own ledger stays separate.
         </p>
       </div>
+      <DemoVoiceWalkthrough step={step} onStep={setStep} sampleSale={sampleSale} todaySales={todaySales} />
       <div role="group" aria-label="Demo features" className="grid gap-2 sm:grid-cols-3">
         {views.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={view === id}
           aria-controls={`demo-${id}`} onClick={() => setView(id)}

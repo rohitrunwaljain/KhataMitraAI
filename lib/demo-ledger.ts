@@ -1,3 +1,4 @@
+import { parseCommand } from './parser/parseCommand';
 import type { Transaction, TransactionType } from './types';
 
 // A fixed, local calendar date keeps the walkthrough consistent on every visit.
@@ -25,4 +26,20 @@ export function createDemoLedger() {
     return { id: `demo-${index}`, date: date.toISOString(), createdAt: +date, type, amount, description, partyName, udhaarDueDate };
   });
   return { now, transactions };
+}
+
+export const demoSaleTranscript = 'Aaj ₹500 ki bikri hui.';
+
+export function createDemoSampleSale(now: Date): Transaction | undefined {
+  const result = parseCommand(demoSaleTranscript);
+  const sale = result.transaction;
+  if (result.intent !== 'record' || sale?.type !== 'sale' || sale.amountAmbiguous) return;
+  return {
+    id: 'demo-sample-sale',
+    type: sale.type,
+    amount: sale.amount,
+    description: sale.description,
+    date: now.toISOString(),
+    createdAt: +now,
+  };
 }
