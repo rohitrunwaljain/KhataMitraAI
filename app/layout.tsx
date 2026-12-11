@@ -17,8 +17,8 @@ export const metadata: Metadata = {
   authors: [{ name: 'Rohit Runwal Jain' }],
   keywords: ['khata', 'bahi khata', 'udhaar', 'voice assistant', 'kirana', 'hisaab', 'India', 'AI Munim'],
   icons: {
-    icon: '/favicon.svg',
-    apple: '/favicon.svg',
+    icon: '/khatamitra-icon.png',
+    apple: '/khatamitra-icon.png',
   },
 };
 
