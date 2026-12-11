@@ -91,3 +91,16 @@ export function restoreReminderHistory(
   }
   return { status: 'saved' as const, plan };
 }
+
+export function undoUdhaarReminder(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  approved: ReminderRecord,
+) {
+  const history = readReminderHistory(storage);
+  const plan = planReminderRestore([approved], history);
+  if (plan.conflicts.length) return { status: 'changed' as const, history };
+  if (plan.additions.length) return { status: 'missing' as const, history };
+  const remaining = history.filter(record => record.id !== approved.id);
+  storage.setItem(reminderHistoryKey, JSON.stringify(remaining));
+  return { status: 'removed' as const, history: remaining };
+}
