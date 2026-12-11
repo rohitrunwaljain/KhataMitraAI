@@ -691,7 +691,7 @@ function Footer() {
           <div>
             <h4 className="text-xs font-semibold text-white/70 uppercase mb-3">About</h4>
             <div className="space-y-1.5">
-              <p className="text-xs text-white/50">Built for Scaler × Wispr Flow — Build Out Loud Hackathon</p>
+              <p className="text-xs text-white/50">Record sales and expenses, track Udhaar, and follow up on payments with AI Munim.</p>
               <p className="text-xs text-white/50">Ledger entries are stored locally in your browser.</p>
             </div>
           </div>
