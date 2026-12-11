@@ -15,15 +15,15 @@ export function AskKhata({ language, answer, ask }: {
     setError(!ask(question));
   }
   return (
-    <section className="mt-6 border-t pt-5 space-y-3">
+    <section lang={language} className="space-y-3 pt-3">
       <h2 className="font-semibold text-navy">Ask Your Khata</h2>
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); submit(input); }}>
-        <input className="min-w-0 flex-1 border rounded-lg px-3 text-sm" aria-label={c.hint}
+        <input className="min-h-[44px] min-w-0 flex-1 border rounded-lg px-3 text-sm" aria-label={c.hint}
           placeholder={c.hint} value={input} onChange={event => setInput(event.target.value)} />
-        <button className="rounded-lg bg-primary text-primary-foreground px-4 py-2" disabled={!input.trim()}>{c.ask}</button>
+        <button className="min-h-[44px] rounded-lg bg-navy px-4 py-2 text-white" disabled={!input.trim()}>{c.ask}</button>
       </form>
       <div className="flex flex-wrap gap-2">
-        {c.suggestions.map(q => <button key={q} className="rounded-full bg-muted px-3 py-2 text-xs hover:bg-primary/10"
+        {c.suggestions.map(q => <button key={q} className="min-h-[44px] rounded-full bg-muted px-3 py-2 text-sm hover:bg-primary/10"
           onClick={() => submit(q)}>{q}</button>)}
       </div>
       {error && !answer && <p role="alert" className="text-sm">{c.unknown}</p>}

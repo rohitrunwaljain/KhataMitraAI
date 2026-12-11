@@ -1,96 +1,31 @@
 'use client';
 
-import { ShoppingCart, PackageCheck, Wallet, Receipt, HandCoins, TrendingUp, TrendingDown, ArrowUpRight } from 'lucide-react';
+import { ShoppingCart, PackageCheck, Wallet, Receipt, HandCoins, ArrowUpRight } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
+import { ledgerLabels, type LedgerLanguage } from '@/lib/i18n/ledger';
+import { copy } from '@/lib/khata';
 import type { DashboardStats } from '@/lib/calculations';
 
-interface StatCardProps {
-  label: string;
-  value: number;
-  icon: React.ComponentType<{ className?: string }>;
-  variant: 'primary' | 'teal' | 'orange' | 'navy' | 'destructive';
-  subtitle?: string;
-}
-
-const variantStyles: Record<StatCardProps['variant'], string> = {
-  primary: 'text-primary bg-primary/10',
-  teal: 'text-teal bg-teal/10',
-  orange: 'text-orange bg-orange/10',
-  navy: 'text-navy bg-navy/10',
-  destructive: 'text-destructive bg-destructive/10',
-};
-
-function StatCard({ label, value, icon: Icon, variant, subtitle }: StatCardProps) {
-  return (
-    <Card className="p-4 hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-muted-foreground mb-1">{label}</p>
-          <p className="text-xl font-bold text-navy tabular-nums">
-            ₹{value.toLocaleString('en-IN')}
-          </p>
-          {subtitle && (
-            <p className="text-[10px] text-muted-foreground mt-0.5">{subtitle}</p>
-          )}
-        </div>
-        <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', variantStyles[variant])}>
-          <Icon className="h-5 w-5" />
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-interface DashboardCardsProps {
-  stats: DashboardStats;
-}
-
-export function DashboardCards({ stats }: DashboardCardsProps) {
-  return (
-    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-      <StatCard
-        label="Aaj ki Bikri"
-        value={stats.todaySales}
-        icon={ShoppingCart}
-        variant="primary"
-        subtitle="Today's sales"
-      />
-      <StatCard
-        label="Aaj ka Kharcha"
-        value={stats.todayExpenses}
-        icon={Wallet}
-        variant="orange"
-        subtitle="Today's expenses"
-      />
-      <StatCard
-        label="Receipts"
-        value={stats.todayReceipts}
-        icon={Receipt}
-        variant="teal"
-        subtitle="Today's receipts"
-      />
-      <StatCard
-        label="Purchases"
-        value={stats.todayPurchases}
-        icon={PackageCheck}
-        variant="navy"
-        subtitle="Today's purchases"
-      />
-      <StatCard
-        label="Supplier Payments"
-        value={stats.todaySupplierPayments}
-        icon={ArrowUpRight}
-        variant="orange"
-        subtitle="Today's payments"
-      />
-      <StatCard
-        label="Total Udhaar"
-        value={stats.totalUdhaarOutstanding}
-        icon={HandCoins}
-        variant="destructive"
-        subtitle="Outstanding balance"
-      />
-    </div>
-  );
+export function DashboardCards({ stats, language }: { stats: DashboardStats; language: LedgerLanguage }) {
+  const c = ledgerLabels(language);
+  const text = copy[language];
+  const cards = [
+    { label: text.sale, amount: stats.todaySales, icon: ShoppingCart, tone: 'bg-sky-100 text-sky-900' },
+    { label: text.expense, amount: stats.todayExpenses, icon: Wallet, tone: 'bg-amber-100 text-amber-900' },
+    { label: text.receipt, amount: stats.todayReceipts, icon: Receipt, tone: 'bg-teal-100 text-teal-900' },
+    { label: text.purchase, amount: stats.todayPurchases, icon: PackageCheck, tone: 'bg-slate-100 text-slate-900' },
+    { label: text.supplier_payment, amount: stats.todaySupplierPayments, icon: ArrowUpRight, tone: 'bg-amber-100 text-amber-900' },
+    { label: c.text('totalOutstanding'), amount: stats.totalUdhaarOutstanding, icon: HandCoins, tone: 'bg-red-100 text-red-900' },
+  ];
+  return <dl className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
+    {cards.map(({ label, amount, icon: Icon, tone }) => <Card key={label} className="min-w-0 space-y-1.5 p-3 sm:p-4">
+      <dt className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground">
+        <span className={'flex h-7 w-7 shrink-0 items-center justify-center rounded-md ' + tone}>
+          <Icon aria-hidden="true" className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 break-words">{label}</span>
+      </dt>
+      <dd className="break-words text-lg font-bold tabular-nums text-navy sm:text-xl">{c.money(amount)}</dd>
+    </Card>)}
+  </dl>;
 }
