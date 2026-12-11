@@ -41,7 +41,7 @@ function Hero() {
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link href="/app" className={openApp}>Open KhataMitra AI <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
-            <a href="#special-features" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-navy underline underline-offset-4"><CirclePlay aria-hidden="true" className="h-4 w-4" />Explore special features</a>
+            <Link href="/demo" className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#08685F] bg-white px-4 py-2 text-sm font-semibold text-[#08685F] hover:bg-[#E6F6F2]"><CirclePlay aria-hidden="true" className="h-4 w-4" />Try the Demo</Link>
           </div>
         </div>
         <figure className="mx-auto w-full max-w-[340px] rounded-2xl border border-sky-200 bg-white/80 p-3 shadow-lg">
