@@ -1,16 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronDown, HandCoins } from 'lucide-react';
 import { useSettings, useTransactions } from '@/hooks/use-transactions';
 import { PdfDownloadButton } from '@/components/pdf-download-button';
 import { customerStatementPdf } from '@/lib/pdf-reports';
 import { UdhaarCollections } from '@/components/udhaar-collections';
 import { ReminderHistory } from '@/components/udhaar-reminder-history';
-import { readReminderHistory, recordUdhaarReminder, reminderHistoryKey, undoUdhaarReminder, type ReminderRecord } from '@/lib/udhaar-reminder-history';
+import { recordUdhaarReminder, undoUdhaarReminder, type ReminderRecord } from '@/lib/udhaar-reminder-history';
 import { summarizeUdhaarCollections, type CollectionCustomer, type CollectionPeriod } from '@/lib/udhaar-collections';
 import { UdhaarDueDate } from '@/components/udhaar-due-date';
-import { localUdhaarDay, outstandingCreditByEntry } from '@/lib/udhaar-due-dates';
+import { useCollectionsSnapshot, useReminderHistory } from '@/hooks/use-udhaar-collections';
 import { UdhaarVoid, VoidedEntryNote } from '@/components/udhaar-void';
 import { CustomerReceipt } from '@/components/customer-receipt';
 import { CustomerReminder } from '@/components/customer-reminder';
@@ -92,64 +92,22 @@ export default function UdhaarPage() {
   const { ledger, loading, error, saveTransaction, refresh } = useTransactions();
   const { settings: { language } } = useSettings();
   const c = ledgerLabels(language);
-  const [reminders, setReminders] = useState<ReminderRecord[]>([]);
-  const [historyUnavailable, setHistoryUnavailable] = useState(false);
-  useEffect(() => {
-    function load() {
-      try {
-        setReminders(readReminderHistory(localStorage));
-        setHistoryUnavailable(false);
-      } catch {
-        setReminders([]);
-        setHistoryUnavailable(true);
-      }
-    }
-    function onStorage(event: StorageEvent) {
-      if (!event.key || event.key === reminderHistoryKey) load();
-    }
-    load();
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-  const reminderHistory = useMemo(() => {
-    const byCustomer = new Map<string, ReminderRecord[]>();
-    for (const reminder of reminders) {
-      const customer = byCustomer.get(reminder.customerKey) ?? [];
-      customer.push(reminder);
-      byCustomer.set(reminder.customerKey, customer);
-    }
-    return byCustomer;
-  }, [reminders]);
+  const { history: reminderHistory, setReminders, unavailable } = useReminderHistory();
 
   function markSent(customer: CollectionCustomer, period: CollectionPeriod) {
     setReminders(recordUdhaarReminder(localStorage, customer, period, generateId(), new Date()));
-    setHistoryUnavailable(false);
   }
 
   function undoReminder(record: ReminderRecord) {
     const result = undoUdhaarReminder(localStorage, record);
     setReminders(result.history);
-    setHistoryUnavailable(false);
     return result.status;
   }
 
   const [search, setSearch] = useState('');
-  const [tick, setTick] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setTick(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
   const customers = useMemo(() => getCustomerUdhaarHistory(ledger), [ledger]);
   const visible = useMemo(() => filterCustomers(customers, search), [customers, search]);
-  const collectionsSnapshot = useMemo(() => {
-    const now = new Date(Math.max(tick, Date.now()));
-    const balances = new Map<string, number>();
-    for (const customer of customers) {
-      for (const [id, amount] of outstandingCreditByEntry(customer.entries, now)) balances.set(id, amount);
-    }
-    return { outstanding: balances, today: localUdhaarDay(now) };
-  }, [customers, tick]);
-  const { outstanding, today } = collectionsSnapshot;
+  const { outstanding, today } = useCollectionsSnapshot(customers);
   const groups = useMemo(() => summarizeUdhaarCollections(visible, outstanding, today), [visible, outstanding, today]);
 
   function openCustomer(key: string) {
@@ -194,11 +152,11 @@ export default function UdhaarPage() {
               <input id="customer-search" type="search" value={search} onChange={event => setSearch(event.target.value)}
                 className="w-full rounded-xl border bg-card px-4 py-3" />
             </div>}
-            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} history={reminderHistory} markSent={markSent} today={today} historyUnavailable={historyUnavailable} />
+            <UdhaarCollections groups={groups} language={language} openCustomer={openCustomer} history={reminderHistory} markSent={markSent} today={today} historyUnavailable={unavailable} />
             {visible.length === 0 ? <p role="status" className="text-sm text-muted-foreground">
               {customers.length ? c.text('noCustomers') : c.text('noNamed')}
             </p> : <div className="space-y-2">
-              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} reminders={reminderHistory.get(customer.key) ?? []} historyUnavailable={historyUnavailable} onUndoReminder={undoReminder} onSave={recordRepayment} />)}
+              {visible.map(customer => <CustomerCard key={customer.key} customer={customer} language={language} ledger={ledger} refresh={refresh} outstanding={outstanding} today={today} reminders={reminderHistory.get(customer.key) ?? []} historyUnavailable={unavailable} onUndoReminder={undoReminder} onSave={recordRepayment} />)}
             </div>}
           </>}
       </div>
